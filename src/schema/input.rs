@@ -49,7 +49,17 @@ crate::section! {
         /// it left alone.
         pub dictation_gpu as DictationGpu: bool = true,
 
-        pub keyboard_repeat_rate as KeyboardRepeatRate:u16 = 200,
+        /// How long a held key waits before it starts repeating, in
+        /// milliseconds.
+        ///
+        /// The compositor has always used 200 ms, so that stays the default.
+        pub keyboard_repeat_delay as KeyboardRepeatDelay: u16 = 200,
+
+        /// How many times a second a held key repeats once it has started.
+        ///
+        /// The compositor has always used 65 per second. (This key briefly
+        /// defaulted to 200, which is the delay's value; nothing read it.)
+        pub keyboard_repeat_rate as KeyboardRepeatRate: u16 = 65,
 
         /// Swap the Caps Lock and Escape keys.
         pub swap_caps_and_esc as SwapCapsAndEsc: bool = true
@@ -99,5 +109,23 @@ mod tests {
             .expect("parse partial input section");
 
         assert!(input.swap_caps_and_esc);
+    }
+
+    #[test]
+    fn key_repeat_defaults_to_the_compositor_values() {
+        let input = Input::default();
+
+        assert_eq!(input.keyboard_repeat_delay, 200);
+        assert_eq!(input.keyboard_repeat_rate, 65);
+    }
+
+    #[test]
+    fn a_file_can_set_either_repeat_key_alone() {
+        let input: Input = crate::parser::options()
+            .from_str("(keyboard_repeat_delay: 350)")
+            .expect("parse partial input section");
+
+        assert_eq!(input.keyboard_repeat_delay, 350);
+        assert_eq!(input.keyboard_repeat_rate, 65);
     }
 }
