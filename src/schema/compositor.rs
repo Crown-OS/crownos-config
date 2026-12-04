@@ -130,7 +130,7 @@ fn default_window_rules() -> Vec<WindowRule> {
 
 crate::section! {
     pub struct Compositor in "compositor", keys CompositorKey {
-        pub layout as Layout: WorkspaceMode = WorkspaceMode::Tiling,
+        pub layout as Layout: WorkspaceMode = WorkspaceMode::Floating,
         /// Whether a workspace switch acts on the focused output or on all outputs.
         pub workspace_scope as Scope: WorkspaceScope = WorkspaceScope::PerMonitor,
         pub focus_follows_mouse as FocusFollowsMouse: bool = false,
@@ -197,6 +197,10 @@ mod tests {
 
         assert_eq!(parsed.layout, WorkspaceMode::Floating);
         // Omitted fields fall back rather than failing the whole section.
+        let omitted: Compositor = crate::parser::options()
+            .from_str("()")
+            .expect("an empty section must parse");
+        assert_eq!(omitted.layout, WorkspaceMode::Floating);
         assert_eq!(
             parsed.focus_follows_mouse,
             Compositor::default().focus_follows_mouse
