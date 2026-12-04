@@ -52,7 +52,14 @@ crate::section! {
         pub keyboard_repeat_rate as KeyboardRepeatRate:u16 = 200,
 
         /// Swap the Caps Lock and Escape keys.
-        pub swap_caps_and_esc as SwapCapsAndEsc: bool = true
+        pub swap_caps_and_esc as SwapCapsAndEsc: bool = true,
+
+        /// Natural scrolling for touchpads and mice: content follows the
+        /// fingers, as on a phone, instead of the page moving away from them.
+        ///
+        /// Off keeps libinput's own default, the traditional direction, which
+        /// is what the compositor did before this key existed.
+        pub natural_scroll as NaturalScroll: bool = false
     }
 }
 
@@ -98,6 +105,17 @@ mod tests {
             .from_str("(dictation_enabled: false)")
             .expect("parse partial input section");
 
+        assert!(input.swap_caps_and_esc);
+    }
+
+    #[test]
+    fn natural_scrolling_is_off_unless_the_file_turns_it_on() {
+        assert!(!Input::default().natural_scroll);
+
+        let input: Input = crate::parser::options()
+            .from_str("(natural_scroll: true)")
+            .expect("parse partial input section");
+        assert!(input.natural_scroll);
         assert!(input.swap_caps_and_esc);
     }
 }

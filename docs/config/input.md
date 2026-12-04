@@ -27,6 +27,7 @@ changing the shortcut re-arms it without a restart.
 | `dictation_gpu` | `bool` | `true` | Whether to run speech recognition on the GPU when one is available. The same switch as crowndictator's `--cpu` flag, from the other direction. Falling back to the CPU is automatic when there is no usable GPU, so this only matters on a machine that has one and wants it left alone. |
 | `keyboard_repeat_rate` | `u16` | `200` |  |
 | `swap_caps_and_esc` | `bool` | `true` | Swap the Caps Lock and Escape keys. |
+| `natural_scroll` | `bool` | `false` | Natural scrolling for touchpads and mice: content follows the fingers, as on a phone, instead of the page moving away from them. Off keeps libinput's own default, the traditional direction, which is what the compositor did before this key existed. |
 
 ## Example
 
@@ -40,5 +41,6 @@ The file with every key at its default:
     dictation_gpu: true,
     keyboard_repeat_rate: 200,
     swap_caps_and_esc: true,
+    natural_scroll: false,
 )
 ```
