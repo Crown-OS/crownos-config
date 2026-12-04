@@ -1,15 +1,15 @@
-//! Text input: for now, dictation.
+//! Text and pointer input: dictation, the keyboard, the mouse and the
+//! trackpad.
 //!
-//! The section is called `input` rather than `dictation` because it is the file
-//! behind the settings panel's *Input* page, and that page is the home for
-//! anything that turns a person into text.
-//! Dictation is simply the only thing in it today,
-//! which is why every field is prefixed: a later `input.ron` gaining key-repeat
-//! or an input-method setting should not have to rename what is already there.
+//! The section is the file behind the settings panel's *Input* page. Each
+//! field has the prefix of its device, so a new setting does not have to
+//! rename one that is already there.
 //!
-//! The consumer is [crowndictator], which reads this file at startup and
-//! follows it live — turning the feature off releases its keyboard grab, and
-//! changing the shortcut re-arms it without a restart.
+//! [crowndictator] reads the dictation keys at startup and follows them
+//! live: turning the feature off releases its keyboard grab, and changing the
+//! shortcut re-arms it without a restart. The compositor follows the keyboard,
+//! mouse and trackpad keys live, and applies them to each device again when it
+//! is plugged in.
 //!
 //! [crowndictator]: https://github.com/crown-os/crowndictator
 
@@ -62,7 +62,28 @@ crate::section! {
         pub keyboard_repeat_rate as KeyboardRepeatRate: u16 = 65,
 
         /// Swap the Caps Lock and Escape keys.
-        pub swap_caps_and_esc as SwapCapsAndEsc: bool = true
+        pub swap_caps_and_esc as SwapCapsAndEsc: bool = true,
+
+        /// Whether the mouse pointer moves farther when the mouse moves
+        /// faster. Off moves the pointer the same distance at each speed,
+        /// which some games and drawing apps need.
+        pub mouse_acceleration as MouseAcceleration: bool = true,
+
+        /// Whether the mouse wheel scrolls the content in the direction that
+        /// the wheel turns, as on a touch screen. Off scrolls the view.
+        pub mouse_natural_scroll as MouseNaturalScroll: bool = false,
+
+        /// The mouse pointer speed, from 0 (slowest) to 100 (fastest). 50 is
+        /// the libinput default.
+        pub mouse_sensitivity as MouseSensitivity: f64 = 50.0,
+
+        /// Whether two fingers on the trackpad move the content in the
+        /// direction that the fingers move, as on a touch screen.
+        pub trackpad_natural_scroll as TrackpadNaturalScroll: bool = false,
+
+        /// The trackpad pointer speed, from 0 (slowest) to 100 (fastest). 50
+        /// is the libinput default.
+        pub trackpad_sensitivity as TrackpadSensitivity: f64 = 50.0
     }
 }
 
@@ -127,5 +148,18 @@ mod tests {
 
         assert_eq!(input.keyboard_repeat_delay, 350);
         assert_eq!(input.keyboard_repeat_rate, 65);
+    }
+
+    #[test]
+    fn a_file_without_the_pointer_keys_keeps_the_libinput_behaviour() {
+        let input: Input = crate::parser::options()
+            .from_str("(dictation_enabled: false)")
+            .expect("parse partial input section");
+
+        assert!(input.mouse_acceleration);
+        assert!(!input.mouse_natural_scroll);
+        assert!(!input.trackpad_natural_scroll);
+        assert_eq!(input.mouse_sensitivity, 50.0);
+        assert_eq!(input.trackpad_sensitivity, 50.0);
     }
 }
