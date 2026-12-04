@@ -82,5 +82,5 @@ pub use watch::{Subscription, subscribe, subscribe_key, subscribe_typed};
 /// Every settings type, also reachable as `crownos_config::schema::*`.
 pub use schema::{
     AccentColor, Appearance, Bar, Bluetooth, Compositor, Display, Input, Keybinds, Lock,
-    Notifications, Plugins, Power, PowerProfile, Sound, Theme, Wifi,
+    Notifications, Plugins, Power, Sound, Theme, Wifi,
 };

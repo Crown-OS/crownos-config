@@ -96,7 +96,7 @@ pub use lock::{
 pub use notification::{Notifications, NotificationsKey};
 pub use output::{ShellRole, output_identity};
 pub use plugins::{Decision, Plugins, PluginsKey};
-pub use power::{Power, PowerKey, PowerProfile};
+pub use power::{Power, PowerKey};
 pub use recorder::{Recorder, RecorderFormat, RecorderKey};
 pub use screenshot::{
     ImageFormat, RecordingQuality, Screenshot, ScreenshotKey, VideoCodec, VideoContainer,
