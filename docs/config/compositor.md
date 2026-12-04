@@ -31,7 +31,7 @@ internal types move around.
 | `session_startup` | `Vec<String>` | `[]` | The programs of the desktop session, from the distro defaults. The compositor starts them before `Compositor::startup`. Add your own programs to `startup`, so that a system update can still change this list. |
 | `startup` | `Vec<String>` | `[]` | Your own programs, started after `session_startup`. |
 | `disabled_session_startup` | `Vec<String>` | `[]` | Programs of `session_startup` that you do not want. Each entry is the exact first word (the program name) of a session entry. It does not stop a systemd user unit: mask the unit with `systemctl --user mask`. An identical line in your `startup` is also not started. The change applies at the next session start. Only the user file sets this key. |
-| `gaming` | `GamingOptions` | `(allow_tearing:true)` |  |
+| `gaming` | `GamingOptions` | `(allow_tearing:true, hold_performance_profile:true)` |  |
 
 Default `window_rules`:
 
@@ -136,6 +136,7 @@ Latency trade-offs for games.
 | Field | Type | What it does |
 |---|---|---|
 | `allow_tearing` | `bool` | Let a fullscreen window that asks for it, or that a rule names, tear instead of waiting for vblank. |
+| `hold_performance_profile` | `bool` | Hold the performance profile in power-profiles-daemon while a game is focused and fullscreen. |
 
 ### `OutputTransform`
 
@@ -182,6 +183,6 @@ The file with every key at its default:
     session_startup: [],
     startup: [],
     disabled_session_startup: [],
-    gaming: (allow_tearing:true),
+    gaming: (allow_tearing:true, hold_performance_profile:true),
 )
 ```

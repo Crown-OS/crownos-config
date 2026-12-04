@@ -102,12 +102,16 @@ pub struct GamingOptions {
     /// Let a fullscreen window that asks for it, or that a rule names, tear
     /// instead of waiting for vblank.
     pub allow_tearing: bool,
+    /// Hold the performance profile in power-profiles-daemon while a game
+    /// is focused and fullscreen.
+    pub hold_performance_profile: bool,
 }
 
 impl Default for GamingOptions {
     fn default() -> Self {
         Self {
             allow_tearing: true,
+            hold_performance_profile: true,
         }
     }
 }
@@ -310,6 +314,7 @@ mod tests {
             .from_str("(gaming: ())")
             .expect("parses");
         assert!(parsed.gaming.allow_tearing);
+        assert!(parsed.gaming.hold_performance_profile);
     }
 
     #[test]
