@@ -50,6 +50,7 @@ pub mod context_access;
 pub mod display;
 pub mod files;
 pub mod glass;
+pub mod inference;
 pub mod input;
 pub mod keybinds;
 pub mod lock;
@@ -87,6 +88,7 @@ pub use context_access::{
 pub use display::{Display, DisplayKey};
 pub use files::{Files, FilesKey, SortKey, TagColor, ViewMode};
 pub use glass::{EdgeGlow, Glass, GlassKey};
+pub use inference::{Inference, InferenceKey};
 pub use input::{Input, InputKey};
 pub use keybinds::{AppKeybind, Binding, Keybinds, KeybindsKey};
 pub use lock::{
@@ -173,6 +175,7 @@ by_name!(
     ContextAccess,
     Display,
     Files,
+    Inference,
     Input,
     Keybinds,
     Lock,
