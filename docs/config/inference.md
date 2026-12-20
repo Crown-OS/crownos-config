@@ -2,19 +2,31 @@
 
 `~/.config/crownos/inference.ron`, the `Inference` section. Generated from `src/schema`; do not edit.
 
-AI models that run on this computer.
+Local AI models and Suja's base model.
 
-The consumers are crownos-inferenced, which serves the models, and sujad,
-which talks to them. Both follow this file live. The settings panel's
-Local AI page writes it.
+Settings > Local AI writes this file. Both crownos-inferenced and sujad
+watch it for changes.
 
 ## Keys
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `enabled` | `bool` | `false` | Runs AI models on this computer. Off, crownos-inferenced unloads every model and Suja uses the models in its own configuration. |
-| `base_model` | `Option<String>` | `None` | The model Suja talks with, by its id in the models folder. Not set, the first installed model is used. |
+| `enabled` | `bool` | `false` | Runs local models through crownos-inferenced. |
+| `base_model` | `Option<String>` | `None` | The local assistant model ID. If unset, use the first installed model. |
 | `expert_model` | `Option<String>` | `None` | A second model that Suja hands harder questions to. Not set, Suja has no local expert. |
+| `suja_provider` | `SujaProvider` | `Automatic` | Selects the base model provider for Suja. CLI providers work with local AI off. |
+| `codex_model` | `Option<String>` | `None` | Model ID for Codex. If unset, use the CLI default. |
+| `claude_code_model` | `Option<String>` | `None` | Model ID or alias for Claude Code. If unset, use the CLI default. |
+
+## Types
+
+### `SujaProvider`
+
+| Variant | What it means |
+|---|---|
+| `Automatic` (default) | Use the local assistant model when enabled. Otherwise use suja.ron. |
+| `Codex` | Use the Codex CLI with the user's account. |
+| `ClaudeCode` | Use the Claude Code CLI with the user's account. |
 
 ## Example
 
@@ -25,5 +37,8 @@ The file with every key at its default:
     enabled: false,
     base_model: None,
     expert_model: None,
+    suja_provider: Automatic,
+    codex_model: None,
+    claude_code_model: None,
 )
 ```
