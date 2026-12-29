@@ -37,6 +37,8 @@ pub fn load<T: DeserializeOwned + Serialize + Default>(section: &str) -> T {
 /// subscribers of this section do not get notified about this app's own write.
 /// If the existing user file cannot be parsed as this section, the save
 /// returns an error and leaves the file in place.
+/// If the file keeps changing during validation, the save returns
+/// [`io::ErrorKind::WouldBlock`]. Load the section again before retrying.
 pub fn save<T: Serialize + DeserializeOwned + Default>(section: &str, value: &T) -> io::Result<()> {
     write_section(section, &SectionFiles::for_section(section), value)
 }

@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::lock::lock_updates;
+use super::lock::{UpdateGuard, lock_updates};
 use super::read::{Section, read_default_layers};
 use super::stage::stage;
 use super::{loaded_defaults, migrate, user_file};
@@ -22,8 +22,7 @@ pub(crate) fn write_section<T: Serialize + DeserializeOwned + Default>(
     let mut user_changes = SectionKeys::of_value(value).map_err(invalid_data)?;
     let defaults =
         loaded_defaults::recall(section).unwrap_or_else(|| current_canonical_defaults::<T>(files));
-    let _guard = lock_updates(files)?;
-    let existing_user_keys = existing_user_changes::<T>(files, &defaults)?;
+    let (_guard, existing_user_keys) = lock_user_changes::<T>(files, &defaults)?;
     user_changes
         .retain(|key, value| existing_user_keys.contains(key) || defaults.get(key) != Some(value));
     write_user_file(section, files, &user_changes, &defaults)?;
@@ -46,9 +45,8 @@ pub(crate) fn write_section_edit<T: Serialize + DeserializeOwned + Default>(
 
     // The caller can run other edits while preparing this one. Apply the
     // difference to the latest file after the caller has returned.
-    let _guard = lock_updates(files)?;
     let defaults = &original.defaults;
-    let mut user_changes = existing_user_changes::<T>(files, defaults)?;
+    let (_guard, mut user_changes) = lock_user_changes::<T>(files, defaults)?;
     user_changes.retain(|key, _| !edits.contains(key));
     edits.retain(|key, value| defaults.get(key) != Some(value));
     user_changes.overlay(edits);
@@ -130,33 +128,75 @@ fn write_user_file(
     )
 }
 
-fn existing_user_changes<T: Serialize + DeserializeOwned + Default>(
+/// A custom deserializer can load another section and take this same lock.
+/// Validate before locking, then check that the validated file is still current.
+fn lock_user_changes<T: Serialize + DeserializeOwned + Default>(
     files: &SectionFiles,
     canonical_defaults: &SectionKeys,
-) -> io::Result<SectionKeys> {
-    let text = match std::fs::read_to_string(&files.user) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(SectionKeys::default()),
-        Err(error) => return Err(error),
-    };
-    let user_keys = SectionKeys::parse(&text).map_err(invalid_data)?;
-    if migrate::keeps_user_file(files) {
-        canonical_defaults
-            .clone()
-            .overlaid(user_keys.clone())
-            .parse_value::<T>()
-            .map_err(invalid_data)?;
-        return Ok(user_keys);
+) -> io::Result<(UpdateGuard, SectionKeys)> {
+    const MAX_ATTEMPTS: usize = 32;
+    for _ in 0..MAX_ATTEMPTS {
+        let checked = UserFile::read(files)?;
+        let changes = checked.user_changes::<T>(files, canonical_defaults)?;
+        let guard = lock_updates(files)?;
+        if UserFile::read(files)? != checked {
+            continue;
+        }
+        if checked.text.is_some() && !checked.is_kept {
+            migrate::keep_file_before_layers(files)?;
+        }
+        return Ok((guard, changes));
     }
-    let changes = migrate::reduce_to_user_changes::<T>(
-        files,
-        &read_default_layers(files),
-        canonical_defaults,
-        &user_keys,
-    )
-    .ok_or(io::ErrorKind::InvalidData)?;
-    migrate::keep_file_before_layers(files)?;
-    Ok(changes)
+    Err(io::Error::new(
+        io::ErrorKind::WouldBlock,
+        "the section kept changing during validation",
+    ))
+}
+
+#[derive(PartialEq, Eq)]
+struct UserFile {
+    text: Option<String>,
+    is_kept: bool,
+}
+
+impl UserFile {
+    fn read(files: &SectionFiles) -> io::Result<Self> {
+        let text = match std::fs::read_to_string(&files.user) {
+            Ok(text) => Some(text),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self {
+            text,
+            is_kept: migrate::keeps_user_file(files),
+        })
+    }
+
+    fn user_changes<T: Serialize + DeserializeOwned + Default>(
+        &self,
+        files: &SectionFiles,
+        canonical_defaults: &SectionKeys,
+    ) -> io::Result<SectionKeys> {
+        let Some(text) = &self.text else {
+            return Ok(SectionKeys::default());
+        };
+        let user_keys = SectionKeys::parse(text).map_err(invalid_data)?;
+        if self.is_kept {
+            canonical_defaults
+                .clone()
+                .overlaid(user_keys.clone())
+                .parse_value::<T>()
+                .map_err(invalid_data)?;
+            return Ok(user_keys);
+        }
+        migrate::reduce_to_user_changes::<T>(
+            files,
+            &read_default_layers(files),
+            canonical_defaults,
+            &user_keys,
+        )
+        .ok_or_else(|| io::ErrorKind::InvalidData.into())
+    }
 }
 
 fn current_canonical_defaults<T: Serialize + DeserializeOwned + Default>(
