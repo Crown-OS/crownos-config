@@ -76,12 +76,12 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
             });
         }
     };
-    let user_keys = if migrate::keeps_user_file(files) {
-        if mode == ReadMode::Refresh
-            && user_file::has_outdated_defaults(&user_text, &canonical_defaults)
-        {
-            let _ = write_user_file(section, files, &user_keys, &canonical_defaults);
-        }
+    let keep = migrate::keeps_user_file(files);
+    let refresh = (keep
+        && mode == ReadMode::Refresh
+        && user_file::has_outdated_defaults(&user_text, &canonical_defaults))
+    .then(|| user_keys.clone());
+    let user_keys = if keep {
         user_keys
     } else {
         migrate::reduce_to_user_changes::<T>(
@@ -94,10 +94,15 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
         )
     };
     match default_keys.overlaid(user_keys).parse_value() {
-        Ok(value) => Ok(Section {
-            value,
-            defaults: canonical_defaults,
-        }),
+        Ok(value) => {
+            if let Some(keys) = refresh {
+                let _ = write_user_file(section, files, &keys, &canonical_defaults);
+            }
+            Ok(Section {
+                value,
+                defaults: canonical_defaults,
+            })
+        }
         Err(error) => Err(Fallback {
             defaults,
             error: unparseable(section, &error),

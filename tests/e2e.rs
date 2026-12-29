@@ -22,6 +22,7 @@ fn e2e_preserves_rejected_edits_and_publishes_complete_saves() -> std::io::Resul
     check_save_records_its_own_hash();
     check_external_edit_breaks_the_hash();
     check_unparseable_file_is_not_clobbered();
+    check_invalid_typed_values_are_not_migrated()?;
     check_failed_batch_preserves_the_entire_file()?;
     check_concurrent_saves()?;
     check_unknown_user_key_across_writes();
@@ -290,6 +291,36 @@ fn check_unparseable_file_is_not_clobbered() {
         garbage,
         "a parse failure must not overwrite the user's file"
     );
+}
+
+fn check_invalid_typed_values_are_not_migrated() -> std::io::Result<()> {
+    let section = "old-appearance";
+    let files = layers::SectionFiles::for_section(section);
+    let invalid = br#"(blur_passes: "bad", accent: Purple, gaps_inner: 8, snap: true)"#;
+    write(section, invalid);
+    let mut appearance: Appearance = load(section);
+    appearance.dark_mode = false;
+    assert!(matches!(
+        save(section, &appearance),
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData
+    ));
+    assert_eq!(read(section), invalid);
+    assert!(!files.reduced_marker.exists());
+    assert!(!files.user.with_extension("ron.before-layers").exists());
+
+    write(section, b"(blur_passes: 4, gaps_inner: 8)");
+    save(section, &appearance)?;
+    assert!(files.reduced_marker.exists());
+    let text = std::fs::read_to_string(&files.user)?;
+    assert!(active(&text).contains("dark_mode: false"));
+    assert!(!active(&text).contains("blur_passes"));
+    let mut stale = b"// defaults-stamp: 0000000000000000\n".to_vec();
+    stale.extend_from_slice(invalid);
+    write(section, &stale);
+    let _: Appearance = load(section);
+    assert!(save(section, &appearance).is_err());
+    assert_eq!(read(section), stale);
+    Ok(())
 }
 
 fn check_concurrent_saves() -> std::io::Result<()> {

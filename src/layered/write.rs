@@ -117,6 +117,11 @@ fn existing_user_changes<T: Serialize + DeserializeOwned + Default>(
         Err(error) => return Err(error),
     };
     let user_keys = SectionKeys::parse(&text).map_err(invalid_data)?;
+    canonical_defaults
+        .clone()
+        .overlaid(user_keys.clone())
+        .parse_value::<T>()
+        .map_err(invalid_data)?;
     if migrate::keeps_user_file(files) {
         return Ok(user_keys);
     }
