@@ -123,6 +123,10 @@ pub fn read_key(section: &str, key: &str) -> Result<String, PatchError> {
 
 /// Apply several `(key, ron)` edits to one section and write it once.
 /// Nothing is written when any edit fails or nothing changes.
+///
+/// If the section keeps changing during validation, this returns [`PatchError::Io`]
+/// with [`io::ErrorKind::WouldBlock`]. Retry with the same edits only if they
+/// still apply to the latest values.
 pub fn write_keys<'a>(
     section: &str,
     edits: impl IntoIterator<Item = (&'a str, &'a str)>,

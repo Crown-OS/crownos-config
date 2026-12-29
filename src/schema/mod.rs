@@ -152,6 +152,11 @@ macro_rules! by_name {
         }
 
         /// Load, edit by name, and save only if something changed.
+        ///
+        /// If the section keeps changing during validation, the file stays
+        /// unchanged by this call. It returns [`PatchError::Io`] with
+        /// [`std::io::ErrorKind::WouldBlock`]. A retry runs `edit` again
+        /// with the latest values. Only retry if the callback is safe to repeat.
         pub fn edit_section<R>(
             section: &str,
             edit: impl FnOnce(&mut dyn DynSection) -> Result<R, PatchError>,

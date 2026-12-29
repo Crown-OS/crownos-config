@@ -175,14 +175,14 @@ impl Drop for Subscription {
     }
 }
 
-/// Call `callback` with the raw file contents whenever `<section>.ron` changes.
+/// Call `callback` with the merged section when its contents change.
 ///
 /// The callback runs on the watcher thread, so keep it short and do not block.
 /// Multiple subscribers per section are fine; each gets its own
 /// [`Subscription`] and they are invoked in registration order.
 ///
-/// Writes made by this process through [`save`](crate::save) do not fire the
-/// callback — see the [module docs](self).
+/// The watcher skips duplicate events and writes that this process makes
+/// through [`save`](crate::save).
 pub fn subscribe(
     section: &str,
     callback: impl Fn(Vec<u8>) + Send + Sync + 'static,

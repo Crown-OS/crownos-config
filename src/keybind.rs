@@ -19,13 +19,10 @@
 //!
 //! # Why it is a string on disk
 //!
-//! `Keybind` serialises as its [`Display`] form rather than as a struct, so
-//! `input.ron` says `dictation_hotkey: "Super+Space"` and not a nested record of
-//! four booleans and an enum. Every other value in this crate is already
-//! something a person can edit in place, and a shortcut written the way it is
-//! spoken keeps that true. The cost is that a typo — `"Supper+Space"` — is a
-//! parse error rather than a silently ignored field, which [`load`](crate::load)
-//! turns into "this section falls back to its defaults".
+//! `Keybind` uses its [`Display`](std::fmt::Display) text on disk. For example,
+//! `input.ron` can contain `dictation_hotkey: "Super+Space"`. A typo such as
+//! `"Supper+Space"` causes a parse error. [`load`](crate::load) then uses the
+//! defaults for this section.
 //!
 //! # Translating in and out
 //!
@@ -312,9 +309,9 @@ impl Keybind {
     ///
     /// Modifier-only, like a push-to-talk chord: the launchpad is opened and
     /// closed by the same shortcut, and a chord with no ordinary key in it
-    /// cannot collide with anything an application has bound. Written
-    /// `Super+Ctrl` rather than `Ctrl+Super` because [`Display`] prints
-    /// modifiers in the freedesktop order — the two parse identically.
+    /// cannot collide with anything an application has bound.
+    /// [`Display`](std::fmt::Display) prints `Super+Ctrl` in freedesktop
+    /// order. The parser also accepts `Ctrl+Super`.
     pub const SUPER_CTRL: Self = Self {
         mods: Mods {
             meta: true,
@@ -379,8 +376,8 @@ impl FromStr for Keybind {
     ///
     /// Case-insensitive throughout, and tolerant of spaces around the `+`, so a
     /// hand-edited `Ctrl + Alt + D` is read the way it was obviously meant.
-    /// Order does not matter on the way in; [`Display`] always prints the
-    /// canonical one.
+    /// Modifiers can appear in any order. [`Display`](std::fmt::Display)
+    /// prints them in the canonical order.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let text = text.trim();
         if text.is_empty() || eq(text, UNBOUND) {

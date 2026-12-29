@@ -17,8 +17,8 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
 
 /// Full path of a section's file: `config_dir()/<section>.ron`.
 ///
-/// `section` is the lowercase menu name - see the `SECTION` constants in
-/// [`schema`], e.g. [`schema::Wifi::SECTION`].
+/// Use the `SECTION` constant from [`crate::schema`], for example
+/// [`crate::schema::Wifi::SECTION`].
 pub fn path_for(section: &str) -> PathBuf {
     config_dir().join(format!("{section}.ron"))
 }

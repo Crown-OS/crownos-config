@@ -32,9 +32,9 @@
 //! });
 //! ```
 //!
-//! In a [xilem] app, prefer the [`xilem_view`] module over calling
-//! [`subscribe_typed`] directly — it plumbs changes into your app state
-//! through the normal view-tree message path instead of a background callback.
+//! In a Xilem app, enable the `xilem` feature and use `xilem_view` to
+//! receive changes through the view tree. [`subscribe_typed`] calls your
+//! callback on a background thread.
 //!
 //! # Sections and keys
 //!
