@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::{
     hash::{DefaultHasher, Hasher},
     path::{Path, PathBuf},
@@ -23,17 +23,38 @@ pub fn path_for(section: &str) -> PathBuf {
     config_dir().join(format!("{section}.ron"))
 }
 
-/// section -> hash of the bytes [`save`](crate::save) last wrote for it.
-static LAST_WRITTEN: LazyLock<Mutex<HashMap<String, u64>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct WriteStamp {
+    hash: u64,
+    revision: u64,
+}
+
+#[derive(Default)]
+struct Writes {
+    revision: u64,
+    sections: HashMap<String, WriteStamp>,
+}
+
+impl Writes {
+    fn record(&mut self, section: &str, hash: u64) {
+        self.revision = self.revision.wrapping_add(1);
+        let stamp = WriteStamp {
+            hash,
+            revision: self.revision,
+        };
+        self.sections.insert(section.to_owned(), stamp);
+    }
+}
+
+fn writes() -> MutexGuard<'static, Writes> {
+    static WRITES: LazyLock<Mutex<Writes>> = LazyLock::new(|| Mutex::new(Writes::default()));
+    WRITES.lock().unwrap_or_else(|error| error.into_inner())
+}
 
 /// Claim `hash` as "written by us". [`save`](crate::save) does this for you;
 /// call it directly only if you bypass `save` and write a section yourself.
 pub fn record_written(section: &str, hash: u64) {
-    let mut map = LAST_WRITTEN
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    map.insert(section.to_owned(), hash);
+    writes().record(section, hash);
 }
 
 /// Keep the rename and its hash in the same order for concurrent writers.
@@ -44,35 +65,85 @@ pub(crate) fn rename_and_record(
     temporary: &Path,
     destination: &Path,
 ) -> std::io::Result<()> {
-    let mut map = LAST_WRITTEN
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let mut writes = writes();
     std::fs::rename(temporary, destination)?;
-    map.insert(section.to_owned(), hash);
+    writes.record(section, hash);
     Ok(())
 }
 
 /// Forget the hash [`save`](crate::save) recorded for `section`, so the next
 /// write of any bytes counts as an outside change.
 pub fn forget_written(section: &str) {
-    let mut map = LAST_WRITTEN
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    map.remove(section);
+    writes().sections.remove(section);
 }
 
 /// Hash of the bytes this process last wrote for `section`. `None` means
 /// whatever is on disk came from somewhere else.
 pub fn last_written(section: &str) -> Option<u64> {
-    let map = LAST_WRITTEN
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    map.get(section).copied()
+    writes().sections.get(section).map(|stamp| stamp.hash)
+}
+
+pub(crate) struct ObservedWrite {
+    pub bytes: Vec<u8>,
+    pub hash: u64,
+    pub echo: bool,
+}
+
+pub(crate) fn observe_write(
+    section: &str,
+    mut read: impl FnMut() -> Option<String>,
+) -> Option<ObservedWrite> {
+    loop {
+        let before = writes().sections.get(section).copied();
+        let bytes = read()?.into_bytes();
+        let hash = hash_bytes(&bytes);
+        let mut writes = writes();
+        let after = writes.sections.get(section).copied();
+        let echo = after.is_some_and(|stamp| stamp.hash == hash);
+        if !echo {
+            // Two saves can restore the original hash while we read the
+            // intermediate file. Compare revisions before clearing the stamp.
+            if before != after {
+                continue;
+            }
+            writes.sections.remove(section);
+        }
+        return Some(ObservedWrite { bytes, hash, echo });
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_during_a_watcher_read_is_not_an_external_edit() -> std::io::Result<()> {
+        let section = "overlapping-writes";
+        for latest in ["new", "first"] {
+            record_written(section, hash_bytes(b"first"));
+            let mut reads = 0;
+            let observed = observe_write(section, || {
+                reads += 1;
+                if reads == 1 {
+                    record_written(section, hash_bytes(b"middle"));
+                    record_written(section, hash_bytes(latest.as_bytes()));
+                    Some("middle".into())
+                } else {
+                    Some(latest.into())
+                }
+            })
+            .ok_or_else(|| std::io::Error::other("missing update"))?;
+            assert!(observed.echo);
+            assert_eq!(observed.bytes, latest.as_bytes());
+            assert_eq!(last_written(section), Some(observed.hash));
+
+            let external = observe_write(section, || Some("outside".into()))
+                .ok_or_else(|| std::io::Error::other("missing outside edit"))?;
+            assert!(!external.echo);
+            assert_eq!(last_written(section), None);
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_failed_rename_keeps_the_previous_hash() {

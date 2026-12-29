@@ -44,7 +44,7 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::de::DeserializeOwned;
 
 use crate::layered::merged_section_text;
-use crate::util::{forget_written, hash_bytes, last_written};
+use crate::util::{ObservedWrite, observe_write};
 use crate::{Key, config_dir};
 
 type Callback = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
@@ -116,31 +116,25 @@ fn deliver(section: &str) {
         return;
     }
 
-    let Some(text) = merged_section_text(section) else {
+    let Some(ObservedWrite { bytes, hash, echo }) =
+        observe_write(section, || merged_section_text(section))
+    else {
         return;
     };
-    let bytes = text.into_bytes();
-    let hash = hash_bytes(&bytes);
 
     // Take the callbacks and release the lock before invoking any of them —
     // a callback is free to call `save`, `subscribe`, or drop a Subscription.
     let callbacks = {
         let mut registry = lock_registry();
 
-        // Echo: this is the file we just wrote ourselves.
-        match last_written(section) {
-            Some(written) if written == hash => {
-                registry.last_delivered.insert(section.to_owned(), hash);
-                return;
-            }
-            Some(_) => forget_written(section),
-            None => {}
-        }
         // Duplicate event, or a write that produced identical bytes.
         if registry.last_delivered.get(section) == Some(&hash) {
             return;
         }
         registry.last_delivered.insert(section.to_owned(), hash);
+        if echo {
+            return;
+        }
 
         match registry.subscribers.get(section) {
             Some(subs) => subs
