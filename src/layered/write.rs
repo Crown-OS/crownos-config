@@ -1,10 +1,10 @@
 use std::io::{self, Write};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::read::{Section, read_default_layers};
+use super::stage::stage;
 use super::{ReadMode, loaded_defaults, migrate, user_file};
 use crate::layers::SectionFiles;
 use crate::section_keys::SectionKeys;
@@ -79,31 +79,17 @@ pub(super) fn write_user_file(
     user_changes: &SectionKeys,
     defaults: &SectionKeys,
 ) -> io::Result<()> {
-    static NEXT_FILE: AtomicUsize = AtomicUsize::new(0);
     if let Some(directory) = files.user.parent() {
         std::fs::create_dir_all(directory)?;
     }
     let merged = read_default_layers(files).overlaid(user_changes.clone());
     let hash = hash_bytes(merged.to_ron().as_bytes());
     let text = user_file::render(section, defaults, user_changes);
-    let (temporary, mut file) = loop {
-        let index = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
-        let path = files
-            .user
-            .with_extension(format!("ron.tmp.{}.{index}", std::process::id()));
-        match std::fs::File::create_new(&path) {
-            Ok(file) => break (path, file),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-        }
-    };
-    let result = file.write_all(text.as_bytes());
-    drop(file);
-    result
-        .and_then(|()| rename_and_record(section, hash, &temporary, &files.user))
-        .inspect_err(|_| {
-            let _ = std::fs::remove_file(temporary);
-        })
+    stage(
+        &files.user,
+        |file| file.write_all(text.as_bytes()),
+        |temporary| rename_and_record(section, hash, temporary, &files.user),
+    )
 }
 
 fn existing_user_changes<T: Serialize + DeserializeOwned + Default>(

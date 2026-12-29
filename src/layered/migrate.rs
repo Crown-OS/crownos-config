@@ -9,12 +9,12 @@
 //! release without layers reads only the user's file, and the user can copy
 //! it back.
 
-use std::{io, iter};
+use std::{fs, io, iter};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::{ReadMode, write::write_user_file};
+use super::{ReadMode, stage::stage, write::write_user_file};
 use crate::layers::{REDUCTION_FLAG_FILE, SectionFiles};
 use crate::section_keys::SectionKeys;
 
@@ -93,7 +93,26 @@ pub(super) fn keep_file_before_layers(files: &SectionFiles) -> io::Result<()> {
     if copy.is_file() {
         return Ok(());
     }
-    std::fs::copy(&files.user, copy).map(drop)
+    let mut source = fs::File::open(&files.user)?;
+    let metadata = source.metadata()?;
+    stage(
+        &copy,
+        |file| {
+            file.set_permissions(metadata.permissions())?;
+            if io::copy(&mut source, file)? != metadata.len() {
+                return Err(io::Error::other("the section changed during backup"));
+            }
+            file.sync_all()
+        },
+        |temporary| {
+            if let Err(error) = fs::hard_link(temporary, &copy)
+                && (error.kind() != io::ErrorKind::AlreadyExists || !copy.is_file())
+            {
+                return Err(error);
+            }
+            fs::remove_file(temporary)
+        },
+    )
 }
 
 fn earlier_release_defaults<T: DeserializeOwned + Serialize + Default>(

@@ -5,6 +5,7 @@
 mod loaded_defaults;
 mod migrate;
 mod read;
+mod stage;
 mod user_file;
 mod validate;
 mod write;
