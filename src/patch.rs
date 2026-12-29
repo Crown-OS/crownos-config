@@ -84,6 +84,7 @@ pub fn load_strict<T: DeserializeOwned + Serialize + Default>(
         &SectionFiles::for_section(section),
         ReadMode::Refresh,
     )
+    .map(|section| section.value)
     .map_err(|fallback| fallback.error)
 }
 
@@ -95,11 +96,11 @@ where
     T: DynSection + DeserializeOwned + Serialize + Default + PartialEq + Clone,
 {
     let files = SectionFiles::for_section(section);
-    let original: T =
-        read_section(section, &files, ReadMode::PreviewEdit).map_err(|fallback| fallback.error)?;
-    let mut edited = original.clone();
+    let original = read_section::<T>(section, &files, ReadMode::PreviewEdit)
+        .map_err(|fallback| fallback.error)?;
+    let mut edited = original.value.clone();
     let result = edit(&mut edited)?;
-    if edited != original {
+    if edited != original.value {
         write_section_edit(section, &files, &original, &edited)?;
     }
     Ok(result)

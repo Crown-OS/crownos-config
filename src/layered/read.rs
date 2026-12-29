@@ -22,17 +22,24 @@ pub(crate) enum ReadMode {
     PreviewEdit,
 }
 
+pub(crate) struct Section<T> {
+    pub value: T,
+    pub defaults: SectionKeys,
+}
+
 /// An edit must see the same values as a load, including any migration.
 /// Only a load can update files before the caller validates the edit.
 pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
     section: &str,
     files: &SectionFiles,
     mode: ReadMode,
-) -> Result<T, Fallback<T>> {
+) -> Result<Section<T>, Fallback<T>> {
     let default_keys = read_default_layers(files);
     let defaults: T = default_keys.parse_value().unwrap_or_default();
     let canonical_defaults = SectionKeys::of_value(&defaults).unwrap_or_default();
-    loaded_defaults::remember(section, canonical_defaults.clone());
+    if mode == ReadMode::Refresh {
+        loaded_defaults::remember(section, canonical_defaults.clone());
+    }
 
     let user_text = match std::fs::read_to_string(&files.user) {
         Ok(text) => text,
@@ -48,7 +55,10 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
                     );
                 }
             }
-            return Ok(defaults);
+            return Ok(Section {
+                value: defaults,
+                defaults: canonical_defaults,
+            });
         }
         Err(error) => {
             return Err(Fallback {
@@ -84,7 +94,10 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
         )
     };
     match default_keys.overlaid(user_keys).parse_value() {
-        Ok(value) => Ok(value),
+        Ok(value) => Ok(Section {
+            value,
+            defaults: canonical_defaults,
+        }),
         Err(error) => Err(Fallback {
             defaults,
             error: unparseable(section, &error),

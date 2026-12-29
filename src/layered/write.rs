@@ -3,7 +3,7 @@ use std::io;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::read::read_default_layers;
+use super::read::{Section, read_default_layers};
 use super::{ReadMode, loaded_defaults, migrate, user_file};
 use crate::layers::SectionFiles;
 use crate::section_keys::SectionKeys;
@@ -32,20 +32,19 @@ pub(crate) fn write_section<T: Serialize + DeserializeOwned + Default>(
 pub(crate) fn write_section_edit<T: Serialize + DeserializeOwned + Default>(
     section: &str,
     files: &SectionFiles,
-    original: &T,
+    original: &Section<T>,
     edited: &T,
 ) -> io::Result<()> {
-    let original_keys = SectionKeys::of_value(original).map_err(invalid_data)?;
+    let original_keys = SectionKeys::of_value(&original.value).map_err(invalid_data)?;
     let mut user_changes = SectionKeys::of_value(edited).map_err(invalid_data)?;
-    let defaults =
-        loaded_defaults::recall(section).unwrap_or_else(|| current_canonical_defaults::<T>(files));
-    let existing_user_keys = existing_user_changes::<T>(section, files, &defaults);
+    let defaults = &original.defaults;
+    let existing_user_keys = existing_user_changes::<T>(section, files, defaults);
     user_changes.retain(|key, value| {
         let is_default = defaults.get(key) == Some(value);
         let edited_now = original_keys.get(key) != Some(value);
         !is_default || (existing_user_keys.contains(key) && !edited_now)
     });
-    write_user_file(section, files, &user_changes, &defaults)?;
+    write_user_file(section, files, &user_changes, defaults)?;
     migrate::mark_reduced(files);
     Ok(())
 }

@@ -25,6 +25,7 @@ pub fn load<T: DeserializeOwned + Serialize + Default>(section: &str) -> T {
         &SectionFiles::for_section(section),
         ReadMode::Refresh,
     )
+    .map(|section| section.value)
     .unwrap_or_else(|fallback| fallback.defaults)
 }
 

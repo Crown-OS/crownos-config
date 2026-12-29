@@ -137,6 +137,8 @@ fn check_layered_section(root: &Path) {
     assert!(active(&user_text).contains("dark_mode"));
 
     std::fs::write(&distro, "(accent: Pink)").expect("update distro layer while the app runs");
+    assert!(write_keys(Appearance::SECTION, [("accent", "NotAColor")]).is_err());
+    assert!(write_keys(Appearance::SECTION, [("accent", "Pink")]).is_ok());
     save(Appearance::SECTION, &appearance).expect("save with the defaults of the last load");
     let user_text = String::from_utf8(read(Appearance::SECTION)).unwrap_or_default();
     assert!(
