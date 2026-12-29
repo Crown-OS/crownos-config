@@ -22,9 +22,10 @@ pub(crate) fn write_section<T: Serialize + DeserializeOwned + Default>(
     let mut user_changes = SectionKeys::of_value(value).map_err(invalid_data)?;
     let defaults =
         loaded_defaults::recall(section).unwrap_or_else(|| current_canonical_defaults::<T>(files));
-    let (_guard, existing_user_keys) = lock_user_changes::<T>(files, &defaults)?;
+    let (_guard, existing_user_keys) = lock_user_changes::<T>(section, files, &defaults)?;
     user_changes
         .retain(|key, value| existing_user_keys.contains(key) || defaults.get(key) != Some(value));
+    user_changes.preserve_unknown_fields(section, &existing_user_keys);
     write_user_file(section, files, &user_changes, &defaults)?;
     migrate::mark_reduced(files);
     Ok(())
@@ -46,7 +47,7 @@ pub(crate) fn write_section_edit<T: Serialize + DeserializeOwned + Default>(
     // The caller can run other edits while preparing this one. Apply the
     // difference to the latest file after the caller has returned.
     let defaults = &original.defaults;
-    let (_guard, mut user_changes) = lock_user_changes::<T>(files, defaults)?;
+    let (_guard, mut user_changes) = lock_user_changes::<T>(section, files, defaults)?;
     user_changes.retain(|key, _| !edits.contains(key));
     edits.retain(|key, value| defaults.get(key) != Some(value));
     user_changes.overlay(edits);
@@ -131,13 +132,14 @@ fn write_user_file(
 /// A custom deserializer can load another section and take this same lock.
 /// Validate before locking, then check that the validated file is still current.
 fn lock_user_changes<T: Serialize + DeserializeOwned + Default>(
+    section: &str,
     files: &SectionFiles,
     canonical_defaults: &SectionKeys,
 ) -> io::Result<(UpdateGuard, SectionKeys)> {
     const MAX_ATTEMPTS: usize = 32;
     for _ in 0..MAX_ATTEMPTS {
         let checked = UserFile::read(files)?;
-        let changes = checked.user_changes::<T>(files, canonical_defaults)?;
+        let changes = checked.user_changes::<T>(section, files, canonical_defaults)?;
         let guard = lock_updates(files)?;
         if UserFile::read(files)? != checked {
             continue;
@@ -174,6 +176,7 @@ impl UserFile {
 
     fn user_changes<T: Serialize + DeserializeOwned + Default>(
         &self,
+        section: &str,
         files: &SectionFiles,
         canonical_defaults: &SectionKeys,
     ) -> io::Result<SectionKeys> {
@@ -190,6 +193,7 @@ impl UserFile {
             return Ok(user_keys);
         }
         migrate::reduce_to_user_changes::<T>(
+            section,
             files,
             &read_default_layers(files),
             canonical_defaults,

@@ -60,6 +60,20 @@ impl SectionKeys {
         self.get(key).is_some()
     }
 
+    /// A typed save cannot serialize fields from a newer release. Only
+    /// built-in structs have a fixed set of keys. Maps can remove entries.
+    pub fn preserve_unknown_fields(&mut self, section: &str, previous: &Self) {
+        let fields = crate::schema::key_docs(section);
+        if self.form == WrittenForm::Map || fields.is_empty() {
+            return;
+        }
+        for (key, value) in &previous.entries {
+            if !fields.iter().any(|(name, _)| name == key) && !self.contains(key) {
+                self.entries.push((key.clone(), value.clone()));
+            }
+        }
+    }
+
     /// Each key of `higher` replaces the same key here, or is added at the end.
     pub fn overlay(&mut self, higher: Self) {
         if self.entries.is_empty() {
@@ -243,6 +257,19 @@ mod tests {
 
     fn keys(text: &str) -> SectionKeys {
         SectionKeys::parse(text).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_newer_field_keeps_its_ron_value_without_restoring_known_fields() {
+        let previous = keys("(startup: [\"old\"], future: Mode(variant: New))");
+        let mut saved = keys("()");
+        saved.preserve_unknown_fields(crate::Compositor::SECTION, &previous);
+        assert_eq!(saved.get("future"), Some("Mode(variant: New)"));
+        assert!(!saved.contains("startup"));
+
+        let mut custom = keys("()");
+        custom.preserve_unknown_fields("custom", &previous);
+        assert!(custom.is_empty());
     }
 
     #[test]

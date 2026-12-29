@@ -35,6 +35,7 @@ pub fn load<T: DeserializeOwned + Serialize + Default>(section: &str) -> T {
 /// differs from the defaults that the last [`load`] of the section gave. The
 /// merged text is recorded for [echo suppression](crate#echo-suppression), so
 /// subscribers of this section do not get notified about this app's own write.
+/// For built-in sections, the file keeps top-level keys from newer releases.
 /// If the existing user file cannot be parsed as this section, the save
 /// returns an error and leaves the file in place.
 /// If the file keeps changing during validation, the save returns

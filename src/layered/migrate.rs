@@ -23,6 +23,7 @@ const BEFORE_LAYERS_EXTENSION: &str = "ron.before-layers";
 /// Prepare the reduction without publishing it. Parsing can run application
 /// code, so the caller checks that the user file is still current afterwards.
 pub(super) fn reduce_to_user_changes<T: DeserializeOwned + Serialize + Default>(
+    section: &str,
     files: &SectionFiles,
     default_keys: &SectionKeys,
     canonical_defaults: &SectionKeys,
@@ -39,6 +40,7 @@ pub(super) fn reduce_to_user_changes<T: DeserializeOwned + Serialize + Default>(
                 .iter()
                 .any(|defaults| defaults.get(key) == Some(value))
     });
+    user_changes.preserve_unknown_fields(section, user_keys);
     Some(user_changes)
 }
 

@@ -28,7 +28,8 @@ fn e2e_preserves_rejected_edits_and_publishes_complete_saves() -> std::io::Resul
     check_key_edits_record_the_rendered_order()?;
     check_refresh_preserves_a_newer_edit()?;
     check_concurrent_saves()?;
-    check_unknown_user_key_across_writes();
+    check_unknown_user_key_across_writes()?;
+    check_map_entries_can_be_removed()?;
     check_watcher();
     check_key_watcher();
 
@@ -493,31 +494,54 @@ fn check_failed_batch_preserves_the_entire_file() -> std::io::Result<()> {
     Ok(())
 }
 
-/// Shows what the writers do with a user key that the schema does not know,
-/// such as `disabled_session_startup` after a rollback to an older release.
-fn check_unknown_user_key_across_writes() {
+/// An older release can save its settings without losing a newer release's keys.
+fn check_unknown_user_key_across_writes() -> std::io::Result<()> {
+    let section = Compositor::SECTION;
+    let files = layers::SectionFiles::for_section(section);
     let with_unknown_key = b"(startup: [\"first\"], key_of_a_newer_release: [\"kept\"])";
-
-    write(Compositor::SECTION, with_unknown_key);
-    let mut compositor: Compositor = load(Compositor::SECTION);
+    let check_newer_key = || -> std::io::Result<()> {
+        let text = std::fs::read_to_string(&files.user)?;
+        assert!(
+            active(&text).contains("key_of_a_newer_release: [\"kept\"]"),
+            "{text}"
+        );
+        Ok(())
+    };
+    write(section, b"(startup: [\"first\"])");
+    let mut compositor: Compositor = load(section);
     compositor.startup.push("second".to_owned());
-    save(Compositor::SECTION, &compositor).expect("save compositor");
-    let after_save = String::from_utf8_lossy(&read(Compositor::SECTION)).into_owned();
-    assert!(after_save.contains("second"), "{after_save}");
-    assert!(
-        !after_save.contains("key_of_a_newer_release"),
-        "save keeps an unknown key now; update the report of the writer: {after_save}"
-    );
+    write(section, with_unknown_key);
+    save(section, &compositor)?;
+    assert_eq!(load::<Compositor>(section).startup, ["first", "second"]);
+    check_newer_key()?;
+    reset_keys(section, &["startup"])?;
+    check_newer_key()?;
 
-    write(Compositor::SECTION, with_unknown_key);
-    reset_keys(Compositor::SECTION, &["startup"]).expect("reset startup");
-    let after_reset = String::from_utf8_lossy(&read(Compositor::SECTION)).into_owned();
-    assert!(
-        after_reset.contains("key_of_a_newer_release"),
-        "{after_reset}"
-    );
+    std::fs::remove_file(&files.reduced_marker)?;
+    write(section, with_unknown_key);
+    assert_eq!(load::<Compositor>(section).startup, ["first"]);
+    assert!(files.reduced_marker.exists());
+    check_newer_key()?;
 
-    std::fs::remove_file(path_for(Compositor::SECTION)).expect("remove compositor file");
+    std::fs::remove_file(&files.reduced_marker)?;
+    write(section, with_unknown_key);
+    write_keys(section, [("startup", "[\"edited\"]")]).map_err(std::io::Error::other)?;
+    assert_eq!(load::<Compositor>(section).startup, ["edited"]);
+    check_newer_key()?;
+    reset_keys(section, &["key_of_a_newer_release"])?;
+    assert!(!std::fs::read_to_string(&files.user)?.contains("key_of_a_newer_release"));
+    std::fs::remove_file(&files.user)
+}
+
+fn check_map_entries_can_be_removed() -> std::io::Result<()> {
+    type Options = std::collections::BTreeMap<String, bool>;
+    let section = "test-plugin";
+    let mut entries = Options::from([("before".into(), true), ("after".into(), false)]);
+    save(section, &entries)?;
+    entries.remove("before");
+    save(section, &entries)?;
+    assert_eq!(load::<Options>(section), entries);
+    Ok(())
 }
 
 /// The watcher delivers external edits, but not our own writes.

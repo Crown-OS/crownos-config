@@ -84,6 +84,7 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
     .then(|| user_keys.clone());
     if !keep
         && let Some(reduced) = migrate::reduce_to_user_changes::<T>(
+            section,
             files,
             &default_keys,
             &canonical_defaults,
