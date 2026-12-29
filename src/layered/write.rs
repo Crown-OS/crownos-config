@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::read::read_default_layers;
-use super::{loaded_defaults, migrate, user_file};
+use super::{ReadMode, loaded_defaults, migrate, user_file};
 use crate::layers::SectionFiles;
 use crate::section_keys::SectionKeys;
 use crate::util::{hash_bytes, record_written};
@@ -45,7 +45,9 @@ pub(crate) fn write_section_edit<T: Serialize + DeserializeOwned + Default>(
         let edited_now = original_keys.get(key) != Some(value);
         !is_default || (existing_user_keys.contains(key) && !edited_now)
     });
-    write_user_file(section, files, &user_changes, &defaults)
+    write_user_file(section, files, &user_changes, &defaults)?;
+    migrate::mark_reduced(files);
+    Ok(())
 }
 
 /// Removes `keys` from the user's file, so that they follow the defaults again.
@@ -108,6 +110,7 @@ fn existing_user_changes<T: Serialize + DeserializeOwned + Default>(
         &read_default_layers(files),
         canonical_defaults,
         user_keys,
+        ReadMode::Refresh,
     )
 }
 

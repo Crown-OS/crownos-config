@@ -11,7 +11,7 @@
 //! use crownos_config::schema::{appearance, Appearance};
 //!
 //! // Read: the defaults of the installed release with the user's changes on
-//! // top. Nothing is written for a missing file.
+//! // top. A missing file gets commented defaults.
 //! let mut appearance: Appearance = load(Appearance::SECTION);
 //!
 //! // Write the keys that the user changed, and the others as commented defaults

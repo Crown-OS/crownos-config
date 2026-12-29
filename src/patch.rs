@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
-use crate::layered::{read_section, write_section_edit};
+use crate::layered::{ReadMode, read_section, write_section_edit};
 use crate::layers::SectionFiles;
 use crate::parser::options;
 
@@ -79,7 +79,12 @@ pub fn from_ron<T: DeserializeOwned>(
 pub fn load_strict<T: DeserializeOwned + Serialize + Default>(
     section: &str,
 ) -> Result<T, PatchError> {
-    read_section(section, &SectionFiles::for_section(section)).map_err(|fallback| fallback.error)
+    read_section(
+        section,
+        &SectionFiles::for_section(section),
+        ReadMode::Refresh,
+    )
+    .map_err(|fallback| fallback.error)
 }
 
 pub(crate) fn edit_typed<T, R>(
@@ -89,16 +94,13 @@ pub(crate) fn edit_typed<T, R>(
 where
     T: DynSection + DeserializeOwned + Serialize + Default + PartialEq + Clone,
 {
-    let original: T = load_strict(section)?;
+    let files = SectionFiles::for_section(section);
+    let original: T =
+        read_section(section, &files, ReadMode::PreviewEdit).map_err(|fallback| fallback.error)?;
     let mut edited = original.clone();
     let result = edit(&mut edited)?;
     if edited != original {
-        write_section_edit(
-            section,
-            &SectionFiles::for_section(section),
-            &original,
-            &edited,
-        )?;
+        write_section_edit(section, &files, &original, &edited)?;
     }
     Ok(result)
 }

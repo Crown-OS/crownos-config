@@ -16,14 +16,18 @@ pub(crate) struct Fallback<T> {
     pub error: PatchError,
 }
 
-/// The default layers with the user's file on top. Each read also records the
-/// defaults for the next [`crate::save`] of the section, and writes the user's
-/// file when it is missing or a program wrote it for defaults that changed
-/// since. A failed
-/// write changes nothing that the read gives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReadMode {
+    Refresh,
+    PreviewEdit,
+}
+
+/// An edit must see the same values as a load, including any migration.
+/// Only a load can update files before the caller validates the edit.
 pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
     section: &str,
     files: &SectionFiles,
+    mode: ReadMode,
 ) -> Result<T, Fallback<T>> {
     let default_keys = read_default_layers(files);
     let defaults: T = default_keys.parse_value().unwrap_or_default();
@@ -33,10 +37,16 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
     let user_text = match std::fs::read_to_string(&files.user) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            migrate::mark_reduced(files);
-            if !canonical_defaults.is_empty() {
-                let _ =
-                    write_user_file(section, files, &SectionKeys::default(), &canonical_defaults);
+            if mode == ReadMode::Refresh {
+                migrate::mark_reduced(files);
+                if !canonical_defaults.is_empty() {
+                    let _ = write_user_file(
+                        section,
+                        files,
+                        &SectionKeys::default(),
+                        &canonical_defaults,
+                    );
+                }
             }
             return Ok(defaults);
         }
@@ -57,7 +67,9 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
         }
     };
     let user_keys = if migrate::keeps_user_file(files) {
-        if user_file::has_outdated_defaults(&user_text, &canonical_defaults) {
+        if mode == ReadMode::Refresh
+            && user_file::has_outdated_defaults(&user_text, &canonical_defaults)
+        {
             let _ = write_user_file(section, files, &user_keys, &canonical_defaults);
         }
         user_keys
@@ -68,6 +80,7 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
             &default_keys,
             &canonical_defaults,
             user_keys,
+            mode,
         )
     };
     match default_keys.overlaid(user_keys).parse_value() {

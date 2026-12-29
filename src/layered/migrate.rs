@@ -14,7 +14,7 @@ use std::{io, iter};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::write::write_user_file;
+use super::{ReadMode, write::write_user_file};
 use crate::layers::{REDUCTION_FLAG_FILE, SectionFiles};
 use crate::section_keys::SectionKeys;
 
@@ -28,6 +28,7 @@ pub(super) fn reduce_to_user_changes<T: DeserializeOwned + Serialize + Default>(
     default_keys: &SectionKeys,
     canonical_defaults: &SectionKeys,
     user_keys: SectionKeys,
+    mode: ReadMode,
 ) -> SectionKeys {
     let merged = default_keys.clone().overlaid(user_keys.clone());
     let Some(mut user_changes) = merged
@@ -46,6 +47,9 @@ pub(super) fn reduce_to_user_changes<T: DeserializeOwned + Serialize + Default>(
                 .iter()
                 .any(|defaults| defaults.get(key) == Some(value))
     });
+    if mode == ReadMode::PreviewEdit {
+        return user_changes;
+    }
     let written = keep_file_before_layers(files)
         .and_then(|()| write_user_file(section, files, &user_changes, canonical_defaults));
     match written {

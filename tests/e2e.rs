@@ -22,6 +22,7 @@ fn e2e() {
     check_save_records_its_own_hash();
     check_external_edit_breaks_the_hash();
     check_unparseable_file_is_not_clobbered();
+    check_failed_batch_preserves_the_entire_file();
     check_unknown_user_key_across_writes();
     check_watcher();
     check_key_watcher();
@@ -283,6 +284,39 @@ fn check_unparseable_file_is_not_clobbered() {
         read(Wifi::SECTION),
         garbage,
         "a parse failure must not overwrite the user's file"
+    );
+}
+
+fn check_failed_batch_preserves_the_entire_file() {
+    let files = layers::SectionFiles::for_section(Compositor::SECTION);
+    assert!(write_keys(Compositor::SECTION, [("startup", "false")]).is_err());
+    assert!(!files.user.exists());
+    assert!(!files.reduced_marker.exists());
+
+    let original = b"(startup: [\"original\"], key_of_a_newer_release: true)";
+    write(Compositor::SECTION, original);
+    let failed = write_keys(
+        Compositor::SECTION,
+        [
+            ("startup", "[\"edited\"]"),
+            ("disabled_session_startup", "123"),
+        ],
+    );
+    assert!(matches!(failed, Err(PatchError::InvalidValue { .. })));
+    assert!(write_keys(Compositor::SECTION, [("startup", "[\"original\"]")]).is_ok());
+    assert_eq!(read(Compositor::SECTION), original);
+    assert!(!files.reduced_marker.exists());
+    assert!(!files.user.with_extension("ron.before-layers").exists());
+
+    assert!(write_keys(Compositor::SECTION, [("startup", "[\"edited\"]")]).is_ok());
+    assert!(files.reduced_marker.exists());
+    let saved: Compositor = load(Compositor::SECTION);
+    assert_eq!(saved.startup, ["edited"]);
+    assert_eq!(
+        std::fs::read(files.user.with_extension("ron.before-layers"))
+            .as_deref()
+            .ok(),
+        Some(original.as_slice())
     );
 }
 

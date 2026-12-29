@@ -10,7 +10,7 @@ mod validate;
 mod write;
 
 pub use read::merged_section_text;
-pub(crate) use read::read_section;
+pub(crate) use read::{ReadMode, read_section};
 pub use user_file::USER_FILE_HEADER;
 pub use validate::validate_default_layer;
 pub use write::reset_keys;

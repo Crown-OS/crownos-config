@@ -3,7 +3,7 @@ use std::io;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::layered::{read_section, write_section};
+use crate::layered::{ReadMode, read_section, write_section};
 use crate::layers::SectionFiles;
 
 /// `Option` fields are read as `floating: true` rather than `Some(true)`, so an
@@ -15,13 +15,17 @@ pub(crate) fn options() -> ron::Options {
 
 /// Read a section: the default layers with the user's file on top.
 ///
-/// Nothing is written for a missing file, so each key that the user did not
-/// change follows the defaults of the installed release. A user file that does
+/// A missing file gets commented defaults so each unchanged key follows the
+/// defaults of the installed release. A user file that does
 /// not parse is ignored for this read and the defaults are returned: replacing
 /// a file that the user is halfway through editing would be worse.
 pub fn load<T: DeserializeOwned + Serialize + Default>(section: &str) -> T {
-    read_section(section, &SectionFiles::for_section(section))
-        .unwrap_or_else(|fallback| fallback.defaults)
+    read_section(
+        section,
+        &SectionFiles::for_section(section),
+        ReadMode::Refresh,
+    )
+    .unwrap_or_else(|fallback| fallback.defaults)
 }
 
 /// Write the keys of a section that the user changed, atomically.
