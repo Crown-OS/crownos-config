@@ -117,9 +117,12 @@ fn write_user_file(
     if let Some(directory) = files.user.parent() {
         std::fs::create_dir_all(directory)?;
     }
-    let merged = read_default_layers(files).overlaid(user_changes.clone());
-    let hash = hash_bytes(merged.to_ron().as_bytes());
     let text = user_file::render(section, defaults, user_changes);
+    // The file follows schema order, which can differ from the edit order.
+    // Compare the same merged text that a watcher will read.
+    let written = SectionKeys::parse(&text).map_err(invalid_data)?;
+    let merged = read_default_layers(files).overlaid(written);
+    let hash = hash_bytes(merged.to_ron().as_bytes());
     stage(
         &files.user,
         |file| file.write_all(text.as_bytes()),

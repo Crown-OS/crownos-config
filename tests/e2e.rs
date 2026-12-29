@@ -25,6 +25,7 @@ fn e2e_preserves_rejected_edits_and_publishes_complete_saves() -> std::io::Resul
     check_invalid_typed_values_are_not_migrated()?;
     check_failed_batch_preserves_the_entire_file()?;
     check_overlapping_key_edits()?;
+    check_key_edits_record_the_rendered_order()?;
     check_refresh_preserves_a_newer_edit()?;
     check_concurrent_saves()?;
     check_unknown_user_key_across_writes();
@@ -359,6 +360,25 @@ fn check_overlapping_key_edits() -> std::io::Result<()> {
     assert_eq!(saved.bar_height, Appearance::default().bar_height);
     assert_eq!((saved.gaps_inner, saved.blur_passes), (202, 7));
     Ok(())
+}
+
+fn check_key_edits_record_the_rendered_order() -> std::io::Result<()> {
+    let section = Appearance::SECTION;
+    let verify = || -> std::io::Result<()> {
+        let text = merged_section_text(section)
+            .ok_or_else(|| std::io::Error::other("missing appearance"))?;
+        assert_eq!(last_written(section), Some(hash_bytes(text.as_bytes())));
+        Ok(())
+    };
+
+    std::fs::remove_file(path_for(section))?;
+    for edit in [("gaps_inner", "21"), ("bar_height", "61")] {
+        write_keys(section, [edit]).map_err(std::io::Error::other)?;
+        verify()?;
+    }
+    write(section, b"(gaps_inner: 21, bar_height: 61, blur_passes: 5)");
+    reset_keys(section, &["blur_passes"])?;
+    verify()
 }
 
 fn check_refresh_preserves_a_newer_edit() -> std::io::Result<()> {
