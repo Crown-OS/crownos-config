@@ -24,6 +24,7 @@ fn e2e_preserves_rejected_edits_and_publishes_complete_saves() -> std::io::Resul
     check_unparseable_file_is_not_clobbered();
     check_invalid_typed_values_are_not_migrated()?;
     check_failed_batch_preserves_the_entire_file()?;
+    check_overlapping_key_edits()?;
     check_concurrent_saves()?;
     check_unknown_user_key_across_writes();
     check_watcher();
@@ -320,6 +321,42 @@ fn check_invalid_typed_values_are_not_migrated() -> std::io::Result<()> {
     let _: Appearance = load(section);
     assert!(save(section, &appearance).is_err());
     assert_eq!(read(section), stale);
+    Ok(())
+}
+
+fn check_overlapping_key_edits() -> std::io::Result<()> {
+    let section = Appearance::SECTION;
+    std::fs::remove_file(path_for(section))?;
+    let ready = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let update = |key, value| {
+            write_keys(
+                section,
+                std::iter::once_with(|| {
+                    ready.wait();
+                    (key, value)
+                }),
+            )
+        };
+        let first = scope.spawn(move || update("bar_height", "101"));
+        update("gaps_inner", "201").map_err(std::io::Error::other)?;
+        first
+            .join()
+            .map_err(|_| std::io::Error::other("writer failed"))?
+            .map_err(std::io::Error::other)
+    })?;
+    let saved: Appearance = load(section);
+    assert_eq!((saved.bar_height, saved.gaps_inner), (101, 201));
+
+    schema::edit_section(section, |fields| {
+        fields.set_ron("gaps_inner", "202")?;
+        reset_keys(section, &["bar_height"])?;
+        write_keys(section, [("blur_passes", "7")])
+    })
+    .map_err(std::io::Error::other)?;
+    let saved: Appearance = load(section);
+    assert_eq!(saved.bar_height, Appearance::default().bar_height);
+    assert_eq!((saved.gaps_inner, saved.blur_passes), (202, 7));
     Ok(())
 }
 

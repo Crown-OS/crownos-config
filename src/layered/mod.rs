@@ -3,6 +3,7 @@
 //! commented defaults. See [`crate::layers`].
 
 mod loaded_defaults;
+mod lock;
 mod migrate;
 mod read;
 mod stage;
