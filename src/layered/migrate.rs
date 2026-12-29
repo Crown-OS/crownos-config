@@ -88,9 +88,9 @@ pub(super) fn mark_reduced(files: &SectionFiles) {
     let _ = std::fs::write(&files.reduced_marker, "");
 }
 
-fn keep_file_before_layers(files: &SectionFiles) -> io::Result<()> {
+pub(super) fn keep_file_before_layers(files: &SectionFiles) -> io::Result<()> {
     let copy = files.user.with_extension(BEFORE_LAYERS_EXTENSION);
-    if copy.exists() {
+    if copy.is_file() {
         return Ok(());
     }
     std::fs::copy(&files.user, copy).map(drop)

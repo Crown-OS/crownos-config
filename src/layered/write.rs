@@ -20,10 +20,12 @@ pub(crate) fn write_section<T: Serialize + DeserializeOwned + Default>(
     let mut user_changes = SectionKeys::of_value(value).map_err(invalid_data)?;
     let defaults =
         loaded_defaults::recall(section).unwrap_or_else(|| current_canonical_defaults::<T>(files));
-    let existing_user_keys = existing_user_changes::<T>(section, files, &defaults);
+    let existing_user_keys = existing_user_changes::<T>(section, files, &defaults)?;
     user_changes
         .retain(|key, value| existing_user_keys.contains(key) || defaults.get(key) != Some(value));
-    write_user_file(section, files, &user_changes, &defaults)
+    write_user_file(section, files, &user_changes, &defaults)?;
+    migrate::mark_reduced(files);
+    Ok(())
 }
 
 /// Like [`write_section`] for an edit of single keys, such as a theme that
@@ -38,7 +40,7 @@ pub(crate) fn write_section_edit<T: Serialize + DeserializeOwned + Default>(
     let original_keys = SectionKeys::of_value(&original.value).map_err(invalid_data)?;
     let mut user_changes = SectionKeys::of_value(edited).map_err(invalid_data)?;
     let defaults = &original.defaults;
-    let existing_user_keys = existing_user_changes::<T>(section, files, defaults);
+    let existing_user_keys = existing_user_changes::<T>(section, files, defaults)?;
     user_changes.retain(|key, value| {
         let is_default = defaults.get(key) == Some(value);
         let edited_now = original_keys.get(key) != Some(value);
@@ -62,6 +64,9 @@ pub fn reset_keys(section: &str, keys: &[&str]) -> io::Result<()> {
     };
     let mut user_changes = SectionKeys::parse(&text).map_err(invalid_data)?;
     user_changes.retain(|key, _| !keys.contains(&key));
+    if !migrate::keeps_user_file(&files) {
+        migrate::keep_file_before_layers(&files)?;
+    }
     let defaults = loaded_defaults::recall(section).unwrap_or_else(|| read_default_layers(&files));
     write_user_file(section, &files, &user_changes, &defaults)
 }
@@ -93,24 +98,25 @@ fn existing_user_changes<T: Serialize + DeserializeOwned + Default>(
     section: &str,
     files: &SectionFiles,
     canonical_defaults: &SectionKeys,
-) -> SectionKeys {
-    let Ok(text) = std::fs::read_to_string(&files.user) else {
-        return SectionKeys::default();
+) -> io::Result<SectionKeys> {
+    let text = match std::fs::read_to_string(&files.user) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(SectionKeys::default()),
+        Err(error) => return Err(error),
     };
-    let Ok(user_keys) = SectionKeys::parse(&text) else {
-        return SectionKeys::default();
-    };
+    let user_keys = SectionKeys::parse(&text).map_err(invalid_data)?;
     if migrate::keeps_user_file(files) {
-        return user_keys;
+        return Ok(user_keys);
     }
-    migrate::reduce_to_user_changes::<T>(
+    migrate::keep_file_before_layers(files)?;
+    Ok(migrate::reduce_to_user_changes::<T>(
         section,
         files,
         &read_default_layers(files),
         canonical_defaults,
         user_keys,
-        ReadMode::Refresh,
-    )
+        ReadMode::PreviewEdit,
+    ))
 }
 
 fn current_canonical_defaults<T: Serialize + DeserializeOwned + Default>(

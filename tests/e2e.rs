@@ -12,7 +12,7 @@ const SILENT: Duration = Duration::from_millis(400);
 /// One test function, because `CROWN_CONFIG_DIR` is process-global and
 /// cargo runs test functions on parallel threads.
 #[test]
-fn e2e() {
+fn e2e() -> std::io::Result<()> {
     let dir = setup_environment();
 
     check_paths(&dir);
@@ -22,12 +22,13 @@ fn e2e() {
     check_save_records_its_own_hash();
     check_external_edit_breaks_the_hash();
     check_unparseable_file_is_not_clobbered();
-    check_failed_batch_preserves_the_entire_file();
+    check_failed_batch_preserves_the_entire_file()?;
     check_unknown_user_key_across_writes();
     check_watcher();
     check_key_watcher();
 
     clear_environment(&dir);
+    Ok(())
 }
 
 /// `<root>/config` is the user's directory, `<root>/distro` and
@@ -282,6 +283,7 @@ fn check_unparseable_file_is_not_clobbered() {
 
     let broken: Wifi = load(Wifi::SECTION);
     assert_eq!(broken, Wifi::default());
+    assert!(save(Wifi::SECTION, &broken).is_err());
     assert_eq!(
         read(Wifi::SECTION),
         garbage,
@@ -289,7 +291,7 @@ fn check_unparseable_file_is_not_clobbered() {
     );
 }
 
-fn check_failed_batch_preserves_the_entire_file() {
+fn check_failed_batch_preserves_the_entire_file() -> std::io::Result<()> {
     let files = layers::SectionFiles::for_section(Compositor::SECTION);
     assert!(write_keys(Compositor::SECTION, [("startup", "false")]).is_err());
     assert!(!files.user.exists());
@@ -308,18 +310,29 @@ fn check_failed_batch_preserves_the_entire_file() {
     assert!(write_keys(Compositor::SECTION, [("startup", "[\"original\"]")]).is_ok());
     assert_eq!(read(Compositor::SECTION), original);
     assert!(!files.reduced_marker.exists());
-    assert!(!files.user.with_extension("ron.before-layers").exists());
+    let backup = files.user.with_extension("ron.before-layers");
+    assert!(!backup.exists());
 
-    assert!(write_keys(Compositor::SECTION, [("startup", "[\"edited\"]")]).is_ok());
+    std::fs::create_dir(&backup)?;
+    let edited = [("startup", "[\"edited\"]")];
+    assert!(matches!(
+        write_keys(Compositor::SECTION, edited),
+        Err(PatchError::Io(_))
+    ));
+    let loaded: Compositor = load(Compositor::SECTION);
+    assert_eq!(loaded.startup, ["original"]);
+    assert!(save(Compositor::SECTION, &loaded).is_err());
+    assert!(reset_keys(Compositor::SECTION, &["startup"]).is_err());
+    assert_eq!(read(Compositor::SECTION), original);
+    assert!(!files.reduced_marker.exists());
+    std::fs::remove_dir(&backup)?;
+
+    assert!(write_keys(Compositor::SECTION, edited).is_ok());
     assert!(files.reduced_marker.exists());
     let saved: Compositor = load(Compositor::SECTION);
     assert_eq!(saved.startup, ["edited"]);
-    assert_eq!(
-        std::fs::read(files.user.with_extension("ron.before-layers"))
-            .as_deref()
-            .ok(),
-        Some(original.as_slice())
-    );
+    assert_eq!(std::fs::read(backup)?, original);
+    Ok(())
 }
 
 /// Shows what the writers do with a user key that the schema does not know,
