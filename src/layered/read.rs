@@ -3,7 +3,7 @@ use std::io;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::write::write_user_file;
+use super::write::refresh_user_file;
 use super::{loaded_defaults, migrate, user_file};
 use crate::layers::SectionFiles;
 use crate::patch::PatchError;
@@ -45,15 +45,13 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             if mode == ReadMode::Refresh {
-                migrate::mark_reduced(files);
-                if !canonical_defaults.is_empty() {
-                    let _ = write_user_file(
-                        section,
-                        files,
-                        &SectionKeys::default(),
-                        &canonical_defaults,
-                    );
-                }
+                let _ = refresh_user_file(
+                    section,
+                    files,
+                    None,
+                    &SectionKeys::default(),
+                    &canonical_defaults,
+                );
             }
             return Ok(Section {
                 value: defaults,
@@ -67,7 +65,7 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
             });
         }
     };
-    let user_keys = match SectionKeys::parse(&user_text) {
+    let mut user_keys = match SectionKeys::parse(&user_text) {
         Ok(keys) => keys,
         Err(error) => {
             return Err(Fallback {
@@ -77,26 +75,28 @@ pub(crate) fn read_section<T: DeserializeOwned + Serialize + Default>(
         }
     };
     let keep = migrate::keeps_user_file(files);
-    let refresh = (keep
+    let refresh = |keys: &SectionKeys| {
+        refresh_user_file(section, files, Some(&user_text), keys, &canonical_defaults)
+    };
+    let outdated = (keep
         && mode == ReadMode::Refresh
         && user_file::has_outdated_defaults(&user_text, &canonical_defaults))
     .then(|| user_keys.clone());
-    let user_keys = if keep {
-        user_keys
-    } else {
-        migrate::reduce_to_user_changes::<T>(
-            section,
+    if !keep
+        && let Some(reduced) = migrate::reduce_to_user_changes::<T>(
             files,
             &default_keys,
             &canonical_defaults,
-            user_keys,
-            mode,
+            &user_keys,
         )
-    };
+        && (mode == ReadMode::PreviewEdit || refresh(&reduced).is_ok())
+    {
+        user_keys = reduced;
+    }
     match default_keys.overlaid(user_keys).parse_value() {
         Ok(value) => {
-            if let Some(keys) = refresh {
-                let _ = write_user_file(section, files, &keys, &canonical_defaults);
+            if let Some(keys) = outdated {
+                let _ = refresh(&keys);
             }
             Ok(Section {
                 value,

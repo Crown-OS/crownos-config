@@ -25,6 +25,7 @@ fn e2e_preserves_rejected_edits_and_publishes_complete_saves() -> std::io::Resul
     check_invalid_typed_values_are_not_migrated()?;
     check_failed_batch_preserves_the_entire_file()?;
     check_overlapping_key_edits()?;
+    check_refresh_preserves_a_newer_edit()?;
     check_concurrent_saves()?;
     check_unknown_user_key_across_writes();
     check_watcher();
@@ -357,6 +358,39 @@ fn check_overlapping_key_edits() -> std::io::Result<()> {
     let saved: Appearance = load(section);
     assert_eq!(saved.bar_height, Appearance::default().bar_height);
     assert_eq!((saved.gaps_inner, saved.blur_passes), (202, 7));
+    Ok(())
+}
+
+fn check_refresh_preserves_a_newer_edit() -> std::io::Result<()> {
+    #[derive(Default, serde::Deserialize, serde::Serialize)]
+    #[serde(default)]
+    struct ReadingAppearance {
+        #[serde(deserialize_with = "edit_during_read")]
+        bar_height: u32,
+    }
+
+    // Run the other writer after the read and before the automatic refresh.
+    fn edit_during_read<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u32, D::Error> {
+        let height = <u32 as serde::Deserialize>::deserialize(input)?;
+        if height == 43 {
+            write_keys(Appearance::SECTION, [("gaps_inner", "73")])
+                .map_err(serde::de::Error::custom)?;
+        }
+        Ok(height)
+    }
+
+    let section = Appearance::SECTION;
+    let files = layers::SectionFiles::for_section(section);
+    for migrating in [false, true] {
+        if migrating {
+            std::fs::remove_file(&files.reduced_marker)?;
+        }
+        write(section, b"// defaults-stamp: outdated\n(bar_height: 43)");
+        let reading: ReadingAppearance = load(section);
+        assert_eq!(reading.bar_height, 43);
+        let saved: Appearance = load(section);
+        assert_eq!((saved.bar_height, saved.gaps_inner), (43, 73));
+    }
     Ok(())
 }
 

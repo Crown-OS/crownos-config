@@ -14,30 +14,22 @@ use std::{fs, io, iter};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::{ReadMode, stage::stage, write::write_user_file};
+use super::stage::stage;
 use crate::layers::{REDUCTION_FLAG_FILE, SectionFiles};
 use crate::section_keys::SectionKeys;
 
 const BEFORE_LAYERS_EXTENSION: &str = "ron.before-layers";
 
-/// The user's changes after the reduction, or `user_keys` unchanged when the
-/// reduction cannot parse the section or cannot write the result.
+/// Prepare the reduction without publishing it. Parsing can run application
+/// code, so the caller checks that the user file is still current afterwards.
 pub(super) fn reduce_to_user_changes<T: DeserializeOwned + Serialize + Default>(
-    section: &str,
     files: &SectionFiles,
     default_keys: &SectionKeys,
     canonical_defaults: &SectionKeys,
-    user_keys: SectionKeys,
-    mode: ReadMode,
-) -> SectionKeys {
+    user_keys: &SectionKeys,
+) -> Option<SectionKeys> {
     let merged = default_keys.clone().overlaid(user_keys.clone());
-    let Some(mut user_changes) = merged
-        .parse_value::<T>()
-        .ok()
-        .and_then(|value| SectionKeys::of_value(&value).ok())
-    else {
-        return user_keys;
-    };
+    let mut user_changes = SectionKeys::of_value(&merged.parse_value::<T>().ok()?).ok()?;
     let shipped_defaults: Vec<SectionKeys> = iter::once(canonical_defaults.clone())
         .chain(earlier_release_defaults::<T>(files))
         .collect();
@@ -47,18 +39,7 @@ pub(super) fn reduce_to_user_changes<T: DeserializeOwned + Serialize + Default>(
                 .iter()
                 .any(|defaults| defaults.get(key) == Some(value))
     });
-    if mode == ReadMode::PreviewEdit {
-        return user_changes;
-    }
-    let written = keep_file_before_layers(files)
-        .and_then(|()| write_user_file(section, files, &user_changes, canonical_defaults));
-    match written {
-        Ok(()) => {
-            mark_reduced(files);
-            user_changes
-        }
-        Err(_) => user_keys,
-    }
+    Some(user_changes)
 }
 
 /// True when the user's file holds only the user's changes, or when this

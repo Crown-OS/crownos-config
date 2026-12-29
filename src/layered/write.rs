@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 use super::lock::lock_updates;
 use super::read::{Section, read_default_layers};
 use super::stage::stage;
-use super::{ReadMode, loaded_defaults, migrate, user_file};
+use super::{loaded_defaults, migrate, user_file};
 use crate::layers::SectionFiles;
 use crate::section_keys::SectionKeys;
 use crate::util::{hash_bytes, rename_and_record};
@@ -23,7 +23,7 @@ pub(crate) fn write_section<T: Serialize + DeserializeOwned + Default>(
     let defaults =
         loaded_defaults::recall(section).unwrap_or_else(|| current_canonical_defaults::<T>(files));
     let _guard = lock_updates(files)?;
-    let existing_user_keys = existing_user_changes::<T>(section, files, &defaults)?;
+    let existing_user_keys = existing_user_changes::<T>(files, &defaults)?;
     user_changes
         .retain(|key, value| existing_user_keys.contains(key) || defaults.get(key) != Some(value));
     write_user_file(section, files, &user_changes, &defaults)?;
@@ -48,7 +48,7 @@ pub(crate) fn write_section_edit<T: Serialize + DeserializeOwned + Default>(
     // difference to the latest file after the caller has returned.
     let _guard = lock_updates(files)?;
     let defaults = &original.defaults;
-    let mut user_changes = existing_user_changes::<T>(section, files, defaults)?;
+    let mut user_changes = existing_user_changes::<T>(files, defaults)?;
     user_changes.retain(|key, _| !edits.contains(key));
     edits.retain(|key, value| defaults.get(key) != Some(value));
     user_changes.overlay(edits);
@@ -81,8 +81,34 @@ pub fn reset_keys(section: &str, keys: &[&str]) -> io::Result<()> {
     write_user_file(section, &files, &user_changes, &defaults)
 }
 
-/// Each writer prepares its own complete file before replacing the section.
-pub(super) fn write_user_file(
+/// Refresh only the version that was read. A newer edit already has its
+/// own defaults and must stay in place.
+pub(super) fn refresh_user_file(
+    section: &str,
+    files: &SectionFiles,
+    expected: Option<&str>,
+    user_changes: &SectionKeys,
+    defaults: &SectionKeys,
+) -> io::Result<()> {
+    let _guard = lock_updates(files)?;
+    match std::fs::read_to_string(&files.user) {
+        Ok(text) if Some(text.as_str()) == expected => {
+            if !migrate::keeps_user_file(files) {
+                migrate::keep_file_before_layers(files)?;
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound && expected.is_none() => {}
+        Err(error) => return Err(error),
+        Ok(_) => return Err(io::Error::other("section changed during refresh")),
+    }
+    if expected.is_some() || !defaults.is_empty() {
+        write_user_file(section, files, user_changes, defaults)?;
+    }
+    migrate::mark_reduced(files);
+    Ok(())
+}
+
+fn write_user_file(
     section: &str,
     files: &SectionFiles,
     user_changes: &SectionKeys,
@@ -102,7 +128,6 @@ pub(super) fn write_user_file(
 }
 
 fn existing_user_changes<T: Serialize + DeserializeOwned + Default>(
-    section: &str,
     files: &SectionFiles,
     canonical_defaults: &SectionKeys,
 ) -> io::Result<SectionKeys> {
@@ -112,23 +137,23 @@ fn existing_user_changes<T: Serialize + DeserializeOwned + Default>(
         Err(error) => return Err(error),
     };
     let user_keys = SectionKeys::parse(&text).map_err(invalid_data)?;
-    canonical_defaults
-        .clone()
-        .overlaid(user_keys.clone())
-        .parse_value::<T>()
-        .map_err(invalid_data)?;
     if migrate::keeps_user_file(files) {
+        canonical_defaults
+            .clone()
+            .overlaid(user_keys.clone())
+            .parse_value::<T>()
+            .map_err(invalid_data)?;
         return Ok(user_keys);
     }
-    migrate::keep_file_before_layers(files)?;
-    Ok(migrate::reduce_to_user_changes::<T>(
-        section,
+    let changes = migrate::reduce_to_user_changes::<T>(
         files,
         &read_default_layers(files),
         canonical_defaults,
-        user_keys,
-        ReadMode::PreviewEdit,
-    ))
+        &user_keys,
+    )
+    .ok_or(io::ErrorKind::InvalidData)?;
+    migrate::keep_file_before_layers(files)?;
+    Ok(changes)
 }
 
 fn current_canonical_defaults<T: Serialize + DeserializeOwned + Default>(
