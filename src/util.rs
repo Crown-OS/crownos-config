@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::{
     hash::{DefaultHasher, Hasher},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use crate::config_dir;
@@ -36,6 +36,22 @@ pub fn record_written(section: &str, hash: u64) {
     map.insert(section.to_owned(), hash);
 }
 
+/// Keep the rename and its hash in the same order for concurrent writers.
+/// A watcher that sees the rename waits here until the new hash is visible.
+pub(crate) fn rename_and_record(
+    section: &str,
+    hash: u64,
+    temporary: &Path,
+    destination: &Path,
+) -> std::io::Result<()> {
+    let mut map = LAST_WRITTEN
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    std::fs::rename(temporary, destination)?;
+    map.insert(section.to_owned(), hash);
+    Ok(())
+}
+
 /// Forget the hash [`save`](crate::save) recorded for `section`, so the next
 /// write of any bytes counts as an outside change.
 pub fn forget_written(section: &str) {
@@ -57,6 +73,15 @@ pub fn last_written(section: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_rename_keeps_the_previous_hash() {
+        let section = "failed-rename";
+        record_written(section, 123);
+        assert!(rename_and_record(section, 456, Path::new(""), Path::new("")).is_err());
+        assert_eq!(last_written(section), Some(123));
+        forget_written(section);
+    }
 
     #[test]
     fn test_hash_bytes_consistency() {

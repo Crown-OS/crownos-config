@@ -1,4 +1,5 @@
-use std::io;
+use std::io::{self, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -7,7 +8,7 @@ use super::read::{Section, read_default_layers};
 use super::{ReadMode, loaded_defaults, migrate, user_file};
 use crate::layers::SectionFiles;
 use crate::section_keys::SectionKeys;
-use crate::util::{hash_bytes, record_written};
+use crate::util::{hash_bytes, rename_and_record};
 
 /// Writes the keys of `value` that the user changed: the keys that the user's
 /// file already has, and the keys whose value differs from the defaults that
@@ -71,27 +72,38 @@ pub fn reset_keys(section: &str, keys: &[&str]) -> io::Result<()> {
     write_user_file(section, &files, &user_changes, &defaults)
 }
 
-/// Writes the file atomically: a reader or a watcher never sees half of it.
-/// The merged text is recorded first, because the watcher can see the rename
-/// as soon as it is done.
+/// Each writer prepares its own complete file before replacing the section.
 pub(super) fn write_user_file(
     section: &str,
     files: &SectionFiles,
     user_changes: &SectionKeys,
     defaults: &SectionKeys,
 ) -> io::Result<()> {
-    let merged = read_default_layers(files).overlaid(user_changes.clone());
-    record_written(section, hash_bytes(merged.to_ron().as_bytes()));
-
+    static NEXT_FILE: AtomicUsize = AtomicUsize::new(0);
     if let Some(directory) = files.user.parent() {
         std::fs::create_dir_all(directory)?;
     }
+    let merged = read_default_layers(files).overlaid(user_changes.clone());
+    let hash = hash_bytes(merged.to_ron().as_bytes());
     let text = user_file::render(section, defaults, user_changes);
-    let temporary = files
-        .user
-        .with_extension(format!("ron.tmp.{}", std::process::id()));
-    std::fs::write(&temporary, text)?;
-    std::fs::rename(&temporary, &files.user)
+    let (temporary, mut file) = loop {
+        let index = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
+        let path = files
+            .user
+            .with_extension(format!("ron.tmp.{}.{index}", std::process::id()));
+        match std::fs::File::create_new(&path) {
+            Ok(file) => break (path, file),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    };
+    let result = file.write_all(text.as_bytes());
+    drop(file);
+    result
+        .and_then(|()| rename_and_record(section, hash, &temporary, &files.user))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(temporary);
+        })
 }
 
 fn existing_user_changes<T: Serialize + DeserializeOwned + Default>(

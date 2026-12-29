@@ -12,7 +12,7 @@ const SILENT: Duration = Duration::from_millis(400);
 /// One test function, because `CROWN_CONFIG_DIR` is process-global and
 /// cargo runs test functions on parallel threads.
 #[test]
-fn e2e() -> std::io::Result<()> {
+fn e2e_preserves_rejected_edits_and_publishes_complete_saves() -> std::io::Result<()> {
     let dir = setup_environment();
 
     check_paths(&dir);
@@ -23,6 +23,7 @@ fn e2e() -> std::io::Result<()> {
     check_external_edit_breaks_the_hash();
     check_unparseable_file_is_not_clobbered();
     check_failed_batch_preserves_the_entire_file()?;
+    check_concurrent_saves()?;
     check_unknown_user_key_across_writes();
     check_watcher();
     check_key_watcher();
@@ -289,6 +290,41 @@ fn check_unparseable_file_is_not_clobbered() {
         garbage,
         "a parse failure must not overwrite the user's file"
     );
+}
+
+fn check_concurrent_saves() -> std::io::Result<()> {
+    const SECTION: &str = "concurrent";
+    let _: Compositor = load(SECTION);
+    let versions: Vec<_> = (1..=8)
+        .map(|index| Compositor {
+            startup: vec![index.to_string().repeat(index * 4096)],
+            ..Compositor::default()
+        })
+        .collect();
+    let ready = std::sync::Barrier::new(versions.len());
+    std::thread::scope(|scope| {
+        let writers: Vec<_> = versions
+            .iter()
+            .map(|value| {
+                scope.spawn(|| {
+                    ready.wait();
+                    save(SECTION, value)
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer
+                .join()
+                .map_err(|_| std::io::Error::other("writer failed"))??;
+        }
+        Ok::<_, std::io::Error>(())
+    })?;
+    let merged =
+        merged_section_text(SECTION).ok_or_else(|| std::io::Error::other("incomplete section"))?;
+    assert_eq!(last_written(SECTION), Some(hash_bytes(merged.as_bytes())));
+    let saved: Compositor = load(SECTION);
+    assert!(versions.iter().any(|value| value.startup == saved.startup));
+    Ok(())
 }
 
 fn check_failed_batch_preserves_the_entire_file() -> std::io::Result<()> {
