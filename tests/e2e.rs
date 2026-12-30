@@ -25,6 +25,7 @@ fn e2e() {
     check_unknown_user_key_across_writes();
     check_watcher();
     check_key_watcher();
+    check_dictation_model_migration_and_patch();
 
     clear_environment(&dir);
 }
@@ -444,6 +445,39 @@ fn check_key_watcher() {
     assert!(
         rx.recv_timeout(SILENT).is_err(),
         "a dropped Subscription must stop delivering"
+    );
+}
+
+fn check_dictation_model_migration_and_patch() {
+    use schema::{DictationModel, input};
+
+    // An existing user input.ron saved before `dictation_model` existed keeps
+    // NemotronSpeech06B as default while preserving explicit user overrides.
+    write(Input::SECTION, b"(dictation_gpu: false)");
+    let loaded: Input = load(Input::SECTION);
+    assert_eq!(loaded.dictation_model, DictationModel::NemotronSpeech06B);
+    assert!(!loaded.dictation_gpu);
+
+    write_keys(
+        Input::SECTION,
+        [(input::DictationModelKey::NAME, "ParakeetRealtime120M")],
+    )
+    .expect("patch dictation_model");
+    let updated: Input = load(Input::SECTION);
+    assert_eq!(
+        updated.dictation_model,
+        DictationModel::ParakeetRealtime120M
+    );
+    assert!(!updated.dictation_gpu);
+    assert_eq!(
+        read_key(Input::SECTION, input::DictationModelKey::NAME).expect("read typed key"),
+        "ParakeetRealtime120M"
+    );
+
+    assert!(write_keys(Input::SECTION, [("dictation_model", "NotAModel")]).is_err());
+    assert_eq!(
+        load::<Input>(Input::SECTION).dictation_model,
+        DictationModel::ParakeetRealtime120M
     );
 }
 
