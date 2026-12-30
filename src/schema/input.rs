@@ -199,17 +199,17 @@ mod tests {
     }
 
     #[test]
-    fn a_file_without_dictation_model_keeps_nemotron() {
-        let input: Input = crate::parser::options()
-            .from_str("(dictation_enabled: true, dictation_gpu: false)")
-            .expect("parse legacy input section without dictation_model");
+    fn a_file_without_dictation_model_keeps_nemotron() -> Result<(), ron::error::SpannedError> {
+        let input: Input =
+            crate::parser::options().from_str("(dictation_enabled: true, dictation_gpu: false)")?;
 
         assert_eq!(input.dictation_model, DictationModel::NemotronSpeech06B);
         assert!(!input.dictation_gpu);
+        Ok(())
     }
 
     #[test]
-    fn dictation_model_round_trips_through_ron() {
+    fn dictation_model_round_trips_through_ron() -> Result<(), Box<dyn std::error::Error>> {
         for model in [
             DictationModel::NemotronSpeech06B,
             DictationModel::ParakeetRealtime120M,
@@ -218,10 +218,10 @@ mod tests {
                 dictation_model: model,
                 ..Input::default()
             };
-            let text = ron::ser::to_string_pretty(&input, Default::default())
-                .expect("serialise input section");
-            assert_eq!(ron::from_str::<Input>(&text).expect("parse back"), input);
+            let text = ron::ser::to_string_pretty(&input, Default::default())?;
+            assert_eq!(ron::from_str::<Input>(&text)?, input);
         }
+        Ok(())
     }
 
     #[test]

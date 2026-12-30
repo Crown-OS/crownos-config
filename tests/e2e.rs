@@ -12,7 +12,7 @@ const SILENT: Duration = Duration::from_millis(400);
 /// One test function, because `CROWN_CONFIG_DIR` is process-global and
 /// cargo runs test functions on parallel threads.
 #[test]
-fn e2e() {
+fn e2e() -> Result<(), PatchError> {
     let dir = setup_environment();
 
     check_paths(&dir);
@@ -25,9 +25,10 @@ fn e2e() {
     check_unknown_user_key_across_writes();
     check_watcher();
     check_key_watcher();
-    check_dictation_model_migration_and_patch();
+    let result = check_dictation_model_migration_and_patch();
 
     clear_environment(&dir);
+    result
 }
 
 /// `<root>/config` is the user's directory, `<root>/distro` and
@@ -448,7 +449,7 @@ fn check_key_watcher() {
     );
 }
 
-fn check_dictation_model_migration_and_patch() {
+fn check_dictation_model_migration_and_patch() -> Result<(), PatchError> {
     use schema::{DictationModel, input};
 
     // An existing user input.ron saved before `dictation_model` existed keeps
@@ -461,8 +462,7 @@ fn check_dictation_model_migration_and_patch() {
     write_keys(
         Input::SECTION,
         [(input::DictationModelKey::NAME, "ParakeetRealtime120M")],
-    )
-    .expect("patch dictation_model");
+    )?;
     let updated: Input = load(Input::SECTION);
     assert_eq!(
         updated.dictation_model,
@@ -470,7 +470,7 @@ fn check_dictation_model_migration_and_patch() {
     );
     assert!(!updated.dictation_gpu);
     assert_eq!(
-        read_key(Input::SECTION, input::DictationModelKey::NAME).expect("read typed key"),
+        read_key(Input::SECTION, input::DictationModelKey::NAME)?,
         "ParakeetRealtime120M"
     );
 
@@ -479,6 +479,7 @@ fn check_dictation_model_migration_and_patch() {
         load::<Input>(Input::SECTION).dictation_model,
         DictationModel::ParakeetRealtime120M
     );
+    Ok(())
 }
 
 /// Write a section's file directly, bypassing `save` — i.e. what another app
