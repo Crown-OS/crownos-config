@@ -29,6 +29,9 @@ fn e2e_preserves_rejected_edits_and_publishes_complete_saves() -> std::io::Resul
     check_refresh_preserves_a_newer_edit()?;
     check_concurrent_saves()?;
     check_unknown_user_key_across_writes()?;
+    check_newer_key_during_migration_and_save::<schema::Camera>()?;
+    check_newer_key_during_migration_and_save::<schema::Glass>()?;
+    check_newer_key_during_migration_and_save::<schema::AppActions>()?;
     check_map_entries_can_be_removed()?;
     check_watcher();
     check_key_watcher();
@@ -492,6 +495,25 @@ fn check_failed_batch_preserves_the_entire_file() -> std::io::Result<()> {
     assert_eq!(saved.startup, ["edited"]);
     assert_eq!(std::fs::read(backup)?, original);
     Ok(())
+}
+
+fn check_newer_key_during_migration_and_save<T>() -> std::io::Result<()>
+where
+    T: Default + patch::DynSection + serde::Serialize + serde::de::DeserializeOwned,
+{
+    let section = T::default().section_name();
+    let files = layers::SectionFiles::for_section(section);
+    let check_key = || -> std::io::Result<()> {
+        let text = std::fs::read_to_string(&files.user)?;
+        assert!(active(&text).contains("future: 5"), "{section}: {text}");
+        Ok(())
+    };
+    write(section, b"(future: 5)");
+    let settings: T = load(section);
+    assert!(files.reduced_marker.exists());
+    check_key()?;
+    save(section, &settings)?;
+    check_key()
 }
 
 /// An older release can save its settings without losing a newer release's keys.

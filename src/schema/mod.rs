@@ -172,14 +172,17 @@ macro_rules! by_name {
 by_name!(
     Agents,
     Android,
+    AppActions,
     Appearance,
     Bar,
     Bluetooth,
+    Camera,
     Clipboard,
     Compositor,
     ContextAccess,
     Display,
     Files,
+    Glass,
     Inference,
     Input,
     Keybinds,
@@ -195,3 +198,20 @@ by_name!(
     Voice,
     Wifi,
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_sections_register_their_keys_for_named_edits() {
+        for (section, keys) in [
+            (AppActions::SECTION, AppActions::KEY_DOCS),
+            (Camera::SECTION, Camera::KEY_DOCS),
+            (Glass::SECTION, Glass::KEY_DOCS),
+        ] {
+            assert!(SECTIONS.contains(&section), "{section}");
+            assert_eq!(key_docs(section), keys);
+        }
+    }
+}
