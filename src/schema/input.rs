@@ -13,7 +13,23 @@
 //!
 //! [crowndictator]: https://github.com/crown-os/crowndictator
 
+use serde::{Deserialize, Serialize};
+
 use crate::keybind::Keybind;
+
+/// Which local speech-to-text model [crowndictator] runs for dictation.
+///
+/// [crowndictator]: https://github.com/crown-os/crowndictator
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum DictationModel {
+    /// NVIDIA Nemotron Speech Streaming 0.6B: highest accuracy with English
+    /// punctuation and capitalization.
+    #[default]
+    NemotronSpeech06B,
+    /// NVIDIA Parakeet Realtime EOU 120M: lighter, faster on CPU, outputs
+    /// lowercase unpunctuated English.
+    ParakeetRealtime120M,
+}
 
 crate::section! {
     pub struct Input in "input", keys InputKey {
@@ -48,6 +64,16 @@ crate::section! {
         /// usable GPU, so this only matters on a machine that has one and wants
         /// it left alone.
         pub dictation_gpu as DictationGpu: bool = true,
+
+        /// Which speech recognition model crowndictator loads.
+        ///
+        /// Defaults to [`DictationModel::NemotronSpeech06B`] (English with
+        /// punctuation and capitalization).
+        /// [`DictationModel::ParakeetRealtime120M`] is a lighter alternative
+        /// that runs faster on CPU and outputs lowercase, unpunctuated
+        /// English. Changing this setting applies between utterances without
+        /// interrupting an active recording.
+        pub dictation_model as DictationModelKey: DictationModel = DictationModel::NemotronSpeech06B,
 
         /// How long a held key waits before it starts repeating, in
         /// milliseconds.
@@ -161,5 +187,56 @@ mod tests {
         assert!(!input.trackpad_natural_scroll);
         assert_eq!(input.mouse_sensitivity, 50.0);
         assert_eq!(input.trackpad_sensitivity, 50.0);
+    }
+
+    #[test]
+    fn dictation_model_defaults_to_nemotron() {
+        assert_eq!(DictationModel::default(), DictationModel::NemotronSpeech06B);
+        assert_eq!(
+            Input::default().dictation_model,
+            DictationModel::NemotronSpeech06B
+        );
+    }
+
+    #[test]
+    fn a_file_without_dictation_model_keeps_nemotron() -> Result<(), ron::error::SpannedError> {
+        let input: Input =
+            crate::parser::options().from_str("(dictation_enabled: true, dictation_gpu: false)")?;
+
+        assert_eq!(input.dictation_model, DictationModel::NemotronSpeech06B);
+        assert!(!input.dictation_gpu);
+        Ok(())
+    }
+
+    #[test]
+    fn dictation_model_round_trips_through_ron() -> Result<(), Box<dyn std::error::Error>> {
+        for model in [
+            DictationModel::NemotronSpeech06B,
+            DictationModel::ParakeetRealtime120M,
+        ] {
+            let input = Input {
+                dictation_model: model,
+                ..Input::default()
+            };
+            let text = ron::ser::to_string_pretty(&input, Default::default())?;
+            assert_eq!(ron::from_str::<Input>(&text)?, input);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dictation_model_validation_accepts_known_variants_and_rejects_unknown() {
+        use crate::{Key, PatchError, validate_default_layer};
+
+        assert!(validate_default_layer("input", "(dictation_model: NemotronSpeech06B)").is_ok());
+        assert!(validate_default_layer("input", "(dictation_model: ParakeetRealtime120M)").is_ok());
+        assert!(matches!(
+            validate_default_layer("input", "(dictation_model: UnknownModel)"),
+            Err(PatchError::InvalidValue {
+                section: "input",
+                key,
+                ..
+            }) if key == DictationModelKey::NAME
+        ));
     }
 }

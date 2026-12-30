@@ -12,7 +12,7 @@ const SILENT: Duration = Duration::from_millis(400);
 /// One test function, because `CROWN_CONFIG_DIR` is process-global and
 /// cargo runs test functions on parallel threads.
 #[test]
-fn e2e() {
+fn e2e() -> Result<(), PatchError> {
     let dir = setup_environment();
 
     check_paths(&dir);
@@ -25,8 +25,10 @@ fn e2e() {
     check_unknown_user_key_across_writes();
     check_watcher();
     check_key_watcher();
+    let result = check_dictation_model_migration_and_patch();
 
     clear_environment(&dir);
+    result
 }
 
 /// `<root>/config` is the user's directory, `<root>/distro` and
@@ -445,6 +447,39 @@ fn check_key_watcher() {
         rx.recv_timeout(SILENT).is_err(),
         "a dropped Subscription must stop delivering"
     );
+}
+
+fn check_dictation_model_migration_and_patch() -> Result<(), PatchError> {
+    use schema::{DictationModel, input};
+
+    // An existing user input.ron saved before `dictation_model` existed keeps
+    // NemotronSpeech06B as default while preserving explicit user overrides.
+    write(Input::SECTION, b"(dictation_gpu: false)");
+    let loaded: Input = load(Input::SECTION);
+    assert_eq!(loaded.dictation_model, DictationModel::NemotronSpeech06B);
+    assert!(!loaded.dictation_gpu);
+
+    write_keys(
+        Input::SECTION,
+        [(input::DictationModelKey::NAME, "ParakeetRealtime120M")],
+    )?;
+    let updated: Input = load(Input::SECTION);
+    assert_eq!(
+        updated.dictation_model,
+        DictationModel::ParakeetRealtime120M
+    );
+    assert!(!updated.dictation_gpu);
+    assert_eq!(
+        read_key(Input::SECTION, input::DictationModelKey::NAME)?,
+        "ParakeetRealtime120M"
+    );
+
+    assert!(write_keys(Input::SECTION, [("dictation_model", "NotAModel")]).is_err());
+    assert_eq!(
+        load::<Input>(Input::SECTION).dictation_model,
+        DictationModel::ParakeetRealtime120M
+    );
+    Ok(())
 }
 
 /// Write a section's file directly, bypassing `save` — i.e. what another app

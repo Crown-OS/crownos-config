@@ -89,7 +89,7 @@ pub use display::{Display, DisplayKey};
 pub use files::{Files, FilesKey, SortKey, TagColor, ViewMode};
 pub use glass::{EdgeGlow, Glass, GlassKey};
 pub use inference::{Inference, InferenceKey};
-pub use input::{Input, InputKey};
+pub use input::{DictationModel, Input, InputKey};
 pub use keybinds::{AppKeybind, Binding, Keybinds, KeybindsKey};
 pub use lock::{
     Anchor, ClockFont, ClockFrame, ClockLayout, ClockLook, Lock, LockBackground, LockKey,
